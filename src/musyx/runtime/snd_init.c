@@ -202,8 +202,7 @@ void sndQuit() {
   sndVirtualSampleFreeBuffers();
 #endif
   seqKillAllInstances();
-  while (sndPopGroup()) {
-  }
+  salPCPopAllGroups();
   salPCCollectSongs();
 #endif
   MUSY_ASSERT_MSG(sndActive, "Sound system is not initialized.");

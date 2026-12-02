@@ -128,26 +128,40 @@ static void testRawDirectory(void) {
   CHECK(!salPCDecodeGroup(&assets, &decoded, NULL));
 }
 
-static void testGroup(void) {
-  size_t before = allocations;
-  u8 project[48] = {0};
-  project[3] = 44;
-  project[5] = project[7] = 1;
-  for (u32 offset = 8; offset <= 24; offset += 4)
-    project[offset + 3] = 36;
-  project[15] = 38;
+static bool pushGroup(u8 group, u8 sample) {
+  u8 project[60] = {0};
+  project[3] = 56;
+  project[5] = group;
+  project[7] = 1;
+  project[11] = 48;
+  project[15] = 52;
+  project[19] = project[23] = project[27] = 46;
   project[31] = 32;
-  project[36] = project[37] = 0xff;
-  project[39] = 7;
-  project[40] = project[41] = 0xff;
-  memset(project + 44, 0xff, 4);
+  /* One FX entry, followed by empty, macro and sample lists. */
+  project[33] = 1;
+  project[37] = project[39] = group;
+  project[46] = project[47] = 0xff;
+  project[49] = group;
+  project[50] = project[51] = 0xff;
+  project[53] = sample;
+  project[54] = project[55] = 0xff;
+  memset(project + 56, 0xff, 4);
+  u8 pool[36] = {0};
+  pool[3] = pool[19] = 16;
+  pool[21] = group;
+  memset(pool + 32, 0xff, 4);
   u8 directory[34] = {0};
-  directory[1] = 7;
+  directory[1] = sample;
   directory[14] = 0x7d;
   directory[16] = SAMPLE_TYPE_PCM16;
   directory[19] = 4;
   directory[32] = directory[33] = 0xff;
-  CHECK(sndPushGroup(project, 1, sampleBytes, directory, NULL));
+  return sndPushGroup(project, group, sampleBytes, directory, pool);
+}
+
+static void testGroup(void) {
+  size_t before = allocations;
+  CHECK(pushGroup(1, 7));
   SAMPLE_INFO sample;
   CHECK(dataGetSample(7, &sample) == 0);
   CHECK(sample.addr != sampleBytes && sample.length == 4);
@@ -155,6 +169,46 @@ static void testGroup(void) {
   CHECK(dataGetSample(7, &sample) == -1);
   CHECK(allocations == before);
 }
+
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
+static void testGroupStacks(bool shareSample) {
+  u8 otherSample = shareSample ? 7 : 9;
+  size_t before = allocations;
+  void *work = malloc(sndStackGetSize());
+  CHECK(work != NULL);
+  u32 stack = sndStackAdd(work, 0, 0);
+
+  CHECK(pushGroup(1, 7));
+  CHECK(sndStackSetCurrent(stack));
+  CHECK(pushGroup(2, otherSample));
+  CHECK(pushGroup(1, 8));
+  CHECK(!sndStackRemove(stack));
+  CHECK(sndStackSetCurrent((u32)-2));
+  CHECK(sndPopGroup());
+  CHECK(!sndPopGroup());
+
+  SAMPLE_INFO sample;
+  CHECK(dataGetSample(7, &sample) == (shareSample ? 0 : -1));
+  CHECK(dataGetSample(otherSample, &sample) == 0 && sample.length == 4);
+  MusyPCMReader reader;
+  CHECK(salPCInitReader(&reader, &sample));
+  CHECK(salPCReadSample(&reader, &sample, 0) == 0x1234);
+  CHECK(dataGetSample(8, &sample) == 0 && sample.length == 4);
+  CHECK(dataGetFX(1)->macro == 1 && dataGetMacro(1)->para[0] == 0);
+  CHECK(sndStackSetCurrent(stack));
+  CHECK(sndPopGroup());
+  CHECK(dataGetSample(8, &sample) == -1);
+  CHECK(dataGetSample(otherSample, &sample) == 0);
+  CHECK(dataGetFX(1) == NULL && dataGetMacro(1) == NULL);
+  CHECK(sndPopGroup());
+  CHECK(sndStackRemove(stack));
+  free(work);
+  CHECK(!sndStackSetCurrent(stack));
+  CHECK(pushGroup(1, 7));
+  CHECK(sndPopGroup());
+  CHECK(allocations == before);
+}
+#endif
 
 static void testADPCMLoop(void) {
   const u8 project[] = {0xff, 0xff, 0xff, 0xff};
@@ -325,6 +379,10 @@ int main(void) {
 #endif
     testSamples(SAMPLE_TYPE_PCM16, false);
     testGroup();
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
+    testGroupStacks(false);
+    testGroupStacks(true);
+#endif
     testADPCMLoop();
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
     testSamples(SAMPLE_TYPE_PCM16, true);
@@ -342,7 +400,19 @@ int main(void) {
     testVirtualSamples(true);
 #endif
 #endif
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
+    sndSetSampleDataUploadCallback(NULL, 0);
+    void *work = malloc(sndStackGetSize());
+    CHECK(work != NULL);
+    u32 stack = sndStackAdd(work, 0, 0);
+    CHECK(pushGroup(1, 7));
+    CHECK(sndStackSetCurrent(stack));
+    CHECK(pushGroup(2, 8));
+#endif
     sndQuit();
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
+    free(work);
+#endif
     CHECK(allocations == 0);
   }
   return 0;

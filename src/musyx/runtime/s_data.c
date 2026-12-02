@@ -62,9 +62,9 @@ void dataInitStack(
 #else
   gsRoot = NULL;
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
-  dataInitStackInstance(&gsDefault, -2, 0, 0);
+  dataInitStackInstance(&gsDefault, (u32)-2, 0, 0);
 #else
-  dataInitStackInstance(&gsDefault, -2, aramBase, aramSize);
+  dataInitStackInstance(&gsDefault, (u32)-2, aramBase, aramSize);
 #endif
   gsNextID = 0;
   gsCurrent = &gsDefault;
@@ -346,10 +346,13 @@ typedef struct PCRegistration {
 } PCRegistration;
 typedef struct PCGroup {
   MusyPCGroupData assets;
-  PCRegistration* records;
+  struct PCGroup *next;
   size_t count;
+  bool popped;
+  PCRegistration records[];
 } PCGroup;
-static PCGroup pcGroups[128];
+/* A registration shared across stacks still points into its first group's decoded data. */
+static PCGroup *pcGroups;
 
 static size_t pcListCount(const u16* list) {
   size_t count = 0;
@@ -437,34 +440,40 @@ static void pcRemoveRecord(const PCRegistration* record) {
 }
 
 bool sndPushGroup(void* prj_data, u16 gid, void* samples, void* sdir, void* pool) {
-  if (!sndActive || SP_CURRENT == 128 || !prj_data || !sdir)
+  if (!sndActive || !prj_data || !sdir)
     return false;
   SND_PC_GROUP_ASSETS raw = {
       {prj_data, SIZE_MAX}, {pool, SIZE_MAX}, {sdir, SIZE_MAX}, {samples, SIZE_MAX}};
-  PCGroup prepared = {0};
-  if (!salPCDecodeGroup(&raw, &prepared.assets, NULL))
+  MusyPCGroupData assets;
+  PCGroup *prepared = NULL;
+  if (!salPCDecodeGroup(&raw, &assets, NULL))
     return false;
-  GROUP_DATA* group = prepared.assets.project;
+  GROUP_DATA *group = assets.project;
   while (group->nextOff != UINT32_MAX && group->id != gid)
-    group = (GROUP_DATA*)((u8*)prepared.assets.project + group->nextOff);
+    group = (GROUP_DATA *)((u8 *)assets.project + group->nextOff);
   if (group->nextOff == UINT32_MAX)
     goto failed;
   /* Samples first: they are the only registrations which can allocate. */
   u32 offsets[] = {group->sampleOff, group->macroOff, group->curveOff, group->keymapOff,
                    group->layerOff};
   const u8 types[] = {1, 0, 4, 2, 3};
+  size_t count = 0;
   for (u32 i = 0; i < 5; ++i)
-    prepared.count += pcListCount((u16*)((u8*)prepared.assets.project + offsets[i]));
-  if (prepared.count > SIZE_MAX / sizeof(*prepared.records))
+    count += pcListCount((u16 *)((u8 *)assets.project + offsets[i]));
+  if (count > (SIZE_MAX - sizeof(*prepared)) / sizeof(PCRegistration))
     goto failed;
-  prepared.records = salMalloc((prepared.count ? prepared.count : 1) * sizeof(*prepared.records));
-  if (!prepared.records)
+  prepared = salMalloc(sizeof(*prepared) + count * sizeof(PCRegistration));
+  if (!prepared)
     goto failed;
+  prepared->assets = assets;
+  prepared->count = count;
   hwDisableIrq();
+  if (SP_CURRENT == 128)
+    goto unlockFailed;
   u32 newCount[5] = {0};
   size_t index = 0;
   for (u32 i = 0; i < 5; ++i) {
-    const u16* list = (u16*)((u8*)prepared.assets.project + offsets[i]);
+    const u16 *list = (u16 *)((u8 *)assets.project + offsets[i]);
     while (*list != 0xffff) {
       u16 first = *list, last = *list;
       if (first & 0x8000) {
@@ -473,19 +482,18 @@ bool sndPushGroup(void* prj_data, u16 gid, void* samples, void* sdir, void* pool
       }
       ++list;
       for (u32 id = first; id <= last; ++id) {
-        if (!pcPrepareRecord(&prepared.records[index++], id, types[i], prepared.assets.pool,
-                             newCount))
+        if (!pcPrepareRecord(&prepared->records[index++], id, types[i], assets.pool, newCount))
           goto unlockFailed;
       }
     }
   }
   if (!salPCRegistrationSpace(newCount[0], newCount[4], newCount[2], newCount[3]))
     goto unlockFailed;
-  if (!dataInsertSDir(prepared.assets.directory, samples))
+  if (!dataInsertSDir(assets.directory, samples))
     goto unlockFailed;
   size_t inserted = 0;
-  for (; inserted < prepared.count; ++inserted) {
-    PCRegistration* record = &prepared.records[inserted];
+  for (; inserted < prepared->count; ++inserted) {
+    PCRegistration *record = &prepared->records[inserted];
     switch (record->type) {
     case 1:
       if (!dataAddSampleReference(
@@ -495,8 +503,8 @@ bool sndPushGroup(void* prj_data, u16 gid, void* samples, void* sdir, void* pool
 #endif
       )) {
         while (inserted)
-          pcRemoveRecord(&prepared.records[--inserted]);
-        dataRemoveSDir(prepared.assets.directory);
+          pcRemoveRecord(&prepared->records[--inserted]);
+        dataRemoveSDir(assets.directory);
         goto unlockFailed;
       }
       break;
@@ -516,21 +524,23 @@ bool sndPushGroup(void* prj_data, u16 gid, void* samples, void* sdir, void* pool
   }
   salPCFinishSampleUpload();
   if (group->type == 1)
-    InsertFXTab(gid, (FX_DATA*)((u8*)prepared.assets.project + group->data.fx.tableOff));
+    InsertFXTab(gid, (FX_DATA *)((u8 *)assets.project + group->data.fx.tableOff));
   GS_CURRENT[SP_CURRENT].gAddr = group;
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 1)
-  GS_CURRENT[SP_CURRENT].sdirAddr = prepared.assets.directory;
+  GS_CURRENT[SP_CURRENT].sdirAddr = assets.directory;
 #endif
-  GS_CURRENT[SP_CURRENT].prjAddr = prepared.assets.project;
-  pcGroups[SP_CURRENT++] = prepared;
+  GS_CURRENT[SP_CURRENT++].prjAddr = assets.project;
+  prepared->popped = false;
+  prepared->next = pcGroups;
+  pcGroups = prepared;
   hwEnableIrq();
   return true;
 unlockFailed:
   hwEnableIrq();
 failed:
-  if (prepared.records)
-    salFree(prepared.records);
-  salPCFreeGroupData(&prepared.assets);
+  if (prepared)
+    salFree(prepared);
+  salPCFreeGroupData(&assets);
   return false;
 }
 
@@ -543,7 +553,9 @@ bool sndPopGroup(void) {
     return false;
   }
   GROUP_DATA* group = GS_CURRENT[--SP_CURRENT].gAddr;
-  PCGroup* owned = &pcGroups[SP_CURRENT];
+  PCGroup *owned = pcGroups;
+  while (owned->assets.project != GS_CURRENT[SP_CURRENT].prjAddr)
+    owned = owned->next;
   if (group->type == 1) {
     FX_DATA* fx = (FX_DATA*)((u8*)owned->assets.project + group->data.fx.tableOff);
     s3dKillEmitterByFXID(fx->fx, fx->num);
@@ -553,16 +565,44 @@ bool sndPopGroup(void) {
   synthKillVoicesByMacroReferences((u16*)((u8*)owned->assets.project + group->macroOff));
   for (size_t i = owned->count; i; --i)
     pcRemoveRecord(&owned->records[i - 1]);
-  dataRemoveSDir(owned->assets.directory);
   if (group->type == 1)
     RemoveFXTab(group->id);
-  salFree(owned->records);
-  salPCFreeGroupData(&owned->assets);
-  salPCCollectSongs();
-  memset(owned, 0, sizeof(*owned));
+  owned->popped = true;
   memset(&GS_CURRENT[SP_CURRENT], 0, sizeof(GS_CURRENT[SP_CURRENT]));
+
+  PCGroup **link = &pcGroups;
+  while (*link) {
+    PCGroup *entry = *link;
+    if (entry->popped) {
+      if (entry->assets.directory && dataRemoveSDir(entry->assets.directory)) {
+        salFree(entry->assets.directory);
+        entry->assets.directory = NULL;
+      }
+      if (!entry->assets.directory && !salPCGroupDataInUse(&entry->assets)) {
+        *link = entry->next;
+        salPCFreeGroupData(&entry->assets);
+        salFree(entry);
+        continue;
+      }
+    }
+    link = &entry->next;
+  }
+  salPCCollectSongs();
   hwEnableIrq();
   return true;
+}
+
+void salPCPopAllGroups(void) {
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)
+  for (gsCurrent = gsRoot; gsCurrent; gsCurrent = gsCurrent->next) {
+    while (sndPopGroup()) {
+    }
+  }
+  gsCurrent = &gsDefault;
+#else
+  while (sndPopGroup()) {
+  }
+#endif
 }
 #else
 bool sndPushGroup(void* prj_data, u16 gid, void* samples, void* sdir, void* pool) {
@@ -681,7 +721,7 @@ bool sndPopGroup() {
 #endif
 
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
-u32 sndStackGetSize() { return 0x618; }
+size_t sndStackGetSize(void) { return sizeof(GSTACK_INST); }
 
 u32 sndStackAdd(void* stackWorkMem, u32 aramBase, u32 aramSize) {
   GSTACK_INST* gs; // r31
@@ -690,6 +730,9 @@ u32 sndStackAdd(void* stackWorkMem, u32 aramBase, u32 aramSize) {
   MUSY_ASSERT_MSG(sndActive != FALSE, "Sound system is not initialized.");
   MUSY_ASSERT_MSG((aramBase & 31) == 0, "ARAM area base must be 32-byte aligned.");
   MUSY_ASSERT_MSG((aramSize & 31) == 0, "ARAM area size must be a multiple of 32 bytes.");
+#if MUSY_TARGET == MUSY_TARGET_PC
+  hwDisableIrq();
+#endif
   do {
     for (;;) {
       id = gsNextID;
@@ -709,6 +752,9 @@ u32 sndStackAdd(void* stackWorkMem, u32 aramBase, u32 aramSize) {
     }
   } while (gs != NULL);
   dataInitStackInstance((GSTACK_INST*)stackWorkMem, id, aramBase, aramSize);
+#if MUSY_TARGET == MUSY_TARGET_PC
+  hwEnableIrq();
+#endif
   return id;
 }
 
@@ -719,19 +765,34 @@ u32 sndStackRemove(u32 id) {
   MUSY_ASSERT_MSG(sndActive != FALSE, "Sound system is not initialized.");
   MUSY_ASSERT_MSG(id != -2, "Default sound stack cannot be removed.");
 
+#if MUSY_TARGET == MUSY_TARGET_PC
+  hwDisableIrq();
+#endif
   lgs = NULL;
   for (gs = gsRoot; gs != NULL; gs = gs->next) {
     if (gs->id == id) {
+#if MUSY_TARGET == MUSY_TARGET_PC
+      if (gs == &gsDefault || gs->sp != 0)
+        break;
+      if (gs == gsCurrent)
+        gsCurrent = &gsDefault;
+#endif
       MUSY_ASSERT_MSG(gs->sp == 0, "Sound stack is not empty.");
       if (lgs == NULL) {
         gsRoot = gs->next;
       } else {
         lgs->next = gs->next;
       }
+#if MUSY_TARGET == MUSY_TARGET_PC
+      hwEnableIrq();
+#endif
       return 1;
     }
     lgs = gs;
   }
+#if MUSY_TARGET == MUSY_TARGET_PC
+  hwEnableIrq();
+#endif
   return 0;
 }
 
@@ -739,12 +800,21 @@ bool sndStackSetCurrent(u32 id) {
   GSTACK_INST* gs; // r31
 
   MUSY_ASSERT_MSG(sndActive != FALSE, "Sound system is not initialized.");
+#if MUSY_TARGET == MUSY_TARGET_PC
+  hwDisableIrq();
+#endif
   for (gs = gsRoot; gs != NULL; gs = gs->next) {
     if (gs->id == id) {
       gsCurrent = gs;
+#if MUSY_TARGET == MUSY_TARGET_PC
+      hwEnableIrq();
+#endif
       return 1;
     }
   }
+#if MUSY_TARGET == MUSY_TARGET_PC
+  hwEnableIrq();
+#endif
   return 0;
 }
 

@@ -44,6 +44,8 @@ bool salPCDecodeArrangement(SND_PC_SPAN input, void** result, size_t* size,
 void* salPCAcquireSong(const void* input);
 void salPCReleaseSong(void* song);
 void salPCCollectSongs(void);
+void salPCPopAllGroups(void);
+bool salPCGroupDataInUse(const MusyPCGroupData* assets);
 void salPCResetSampleData(void);
 void salPCFinishSampleUpload(void);
 bool salPCRegistrationSpace(u32 macros, u32 curves, u32 keymaps, u32 layers);
