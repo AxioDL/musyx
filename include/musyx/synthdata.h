@@ -234,7 +234,7 @@ void dataInitStack();
 #else
 void dataInitStack(unsigned long aramBase, unsigned long aramSize);
 #endif
-u32 sndStackGetSize();
+size_t sndStackGetSize(void);
 u32 sndStackAdd(void* stackWorkMem, u32 aramBase, u32 aramSize);
 u32 sndStackRemove(u32 id);
 bool sndStackSetCurrent(u32 id);

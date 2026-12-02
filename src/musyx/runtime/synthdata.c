@@ -871,6 +871,31 @@ void *sndConvert32BitSDIRTo64BitSDIR(void *sdir_int) {
 #endif
 
 #if MUSY_TARGET == MUSY_TARGET_PC
+static bool containsPointer(const void *base, size_t size, const void *ptr) {
+  return (uintptr_t)ptr - (uintptr_t)base < size;
+}
+
+bool salPCGroupDataInUse(const MusyPCGroupData *assets) {
+  for (u16 i = 0; i < dataFXGroupNum; ++i)
+    if (containsPointer(assets->project, assets->projectBytes, dataFXGroups[i].fxTab))
+      return true;
+  if (!assets->pool)
+    return false;
+  for (u16 i = 0; i < dataMacTotal; ++i)
+    if (containsPointer(assets->pool, assets->poolBytes, dataMacSubTabmem[i].data))
+      return true;
+  for (u16 i = 0; i < dataCurveNum; ++i)
+    if (containsPointer(assets->pool, assets->poolBytes, dataCurveTab[i].data))
+      return true;
+  for (u16 i = 0; i < dataKeymapNum; ++i)
+    if (containsPointer(assets->pool, assets->poolBytes, dataKeymapTab[i].data))
+      return true;
+  for (u16 i = 0; i < dataLayerNum; ++i)
+    if (containsPointer(assets->pool, assets->poolBytes, dataLayerTab[i].data))
+      return true;
+  return false;
+}
+
 bool salPCRegistrationSpace(u32 macros, u32 curves, u32 keymaps, u32 layers) {
   return macros <= 2048u - dataMacTotal && curves <= 2048u - dataCurveNum &&
          keymaps <= 256u - dataKeymapNum && layers <= 256u - dataLayerNum;
