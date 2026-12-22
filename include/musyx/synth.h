@@ -326,7 +326,7 @@ bool synthIsFadeOutActive(u8 vGroup);
 u32 synthValidateVoiceID(u32 vid);
 #endif
 
-void synthActivateStudio(u8 studio, u32 isMaster, SND_STUDIO_TYPE type);
+void synthActivateStudio(u8 studio, bool isMaster, SND_STUDIO_TYPE type);
 void synthDeactivateStudio(u8 studio);
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
 u8 synthFXGetMaxVoices(u16 fid);

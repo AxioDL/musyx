@@ -15,6 +15,15 @@
 
 void voiceResetLastStarted(SYNTH_VOICE *svoice);
 
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+SYNTH_VOICELIST voiceList[64];
+SYNTH_VOICELIST voicePrioSortVoices[64];
+u8 voicePrioSortVoicesRoot[256];
+SYNTH_ROOTLIST voicePrioSortRootList[256];
+static VID_LIST vidList[128];
+static u8 synth_last_started[8][16];
+static u8 synth_last_fxstarted[64];
+#else
 static VID_LIST vidList[128];
 static u8 synth_last_started[8][16];
 static u8 synth_last_fxstarted[64];
@@ -22,6 +31,17 @@ SYNTH_VOICELIST voiceList[64];
 SYNTH_ROOTLIST voicePrioSortRootList[256];
 u8 voicePrioSortVoicesRoot[256];
 SYNTH_VOICELIST voicePrioSortVoices[64];
+#endif
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+u8 voiceListRoot = 0;
+u8 voiceListInsert = 0;
+u8 voiceFxRunning = 0;
+u8 voiceMusicRunning = 0;
+u16 voicePrioSortRootListRoot = 0;
+static u32 vidCurrentId = 0;
+static VID_LIST *vidRoot = NULL;
+static VID_LIST *vidFree = NULL;
+#else
 #if MUSY_VERSION <= MUSY_VERSION_CHECK(1, 5, 3)
 // The 1.5 libraries lay these out in the opposite order
 static u32 vidCurrentId = 0;
@@ -37,6 +57,7 @@ u8 voiceMusicRunning = 0;
 u8 voiceFxRunning = 0;
 u8 voiceListInsert = 0;
 u8 voiceListRoot = 0;
+#endif
 
 void vidInit() {
   int i;
@@ -279,7 +300,11 @@ void voiceRemovePriority(SYNTH_VOICE *svoice) {
 }
 
 void voiceSetPriority(SYNTH_VOICE *svoice, u8 prio) {
-  u16 li;               // r25
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  u16 li = 0;
+#else
+  u16 li; // r25
+#endif
   SYNTH_VOICELIST *vps; // r27
   u16 i;                // r29
   u32 v;                // r26
@@ -441,7 +466,7 @@ static u32 voiceAllocateDo(s32 voice, u8 fxFlag) {
         voiceListInsert = sfv->prev;
       }
       sfv->user = 0;
-    } else if (synthVoice[voice].fxFlag != 0) {
+    } else if (synthVoice[voice].fxFlag) {
       voiceFxRunning -= 1;
     } else {
       voiceMusicRunning -= 1;
@@ -679,7 +704,7 @@ void voiceFree(SYNTH_VOICE *svoice) {
     }
 
     voiceListInsert = i;
-    if (svoice->fxFlag != 0) {
+    if (svoice->fxFlag) {
       --voiceFxRunning;
     } else {
       --voiceMusicRunning;
@@ -712,7 +737,7 @@ void synthInitAllocationAids() {
 }
 
 u32 voiceBlock(u8 prio) {
-  u32 voice;
+  s32 voice;
 
   if ((voice = voiceAllocate(prio, 0xFF, 0xFFFF, 1)) != 0xFFFFFFFF) {
     synthVoice[voice].block = 1;

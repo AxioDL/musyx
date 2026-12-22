@@ -61,7 +61,7 @@ static void CalcBus(float *vol_tab, float *vl, float *vr, float *vs, float vol,
   f = (1.f - v) * vol_tab[i] + v * vol_tab[i + 1];
   *vs = f * ((1.f - pi->span_f) * pan_tab[pi->span_i] + pi->span_f * pan_tab[pi->span_i + 1]) *
         0.7079f;
-  f = f * ((1.f - pi->span_fm) * pan_tab[pi->span_im] + pi->span_fm * pan_tab[pi->span_im + 1]);
+  f *= (1.f - pi->span_fm) * pan_tab[pi->span_im] + pi->span_fm * pan_tab[pi->span_im + 1];
   *vr = f * ((1.f - pi->pan_f) * pan_tab[pi->pan_i] + pi->pan_f * pan_tab[pi->pan_i + 1]);
   *vl = f * ((1.f - pi->pan_fm) * pan_tab[pi->pan_im] + pi->pan_fm * pan_tab[pi->pan_im + 1]);
 }
@@ -80,10 +80,17 @@ static void CalcBusDPL2(float *vol_tab, float *fvl, float *fvr, float *rvl, floa
   v *= (1.f - pi->span_fm) * pan_tab[pi->span_im] + pi->span_fm * pan_tab[pi->span_im + 1];
   *fvr = v * ((1.f - pi->pan_f) * pan_tab[pi->pan_i] + pi->pan_f * pan_tab[pi->pan_i + 1]);
   *fvl = v * ((1.f - pi->pan_fm) * pan_tab[pi->pan_im] + pi->pan_fm * pan_tab[pi->pan_im + 1]);
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  *rvr = vs * ((1.f - pi->rpan_f) * pan_tab_dpl2[pi->rpan_i] +
+               pi->rpan_f * pan_tab_dpl2[pi->rpan_i + 1]);
+  *rvl = vs * ((1.f - pi->rpan_fm) * pan_tab_dpl2[pi->rpan_im] +
+               pi->rpan_fm * pan_tab_dpl2[pi->rpan_im + 1]);
+#else
   *rvr =
       vs * ((1.f - pi->rpan_f) * pan_tab_dpl2[pi->rpan_i] + pi->rpan_f * pan_tab[pi->rpan_i + 1]);
   *rvl = vs *
          ((1.f - pi->rpan_fm) * pan_tab_dpl2[pi->rpan_im] + pi->rpan_fm * pan_tab[pi->rpan_im + 1]);
+#endif
 }
 
 void salCalcVolume(u8 voltab_index, SAL_VOLINFO *vi, float vol, u32 pan, u32 span, float auxa,

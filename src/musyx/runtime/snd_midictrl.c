@@ -50,8 +50,13 @@ static CHANNEL_DEFAULTS inpChannelDefaults[8][16];
 static CHANNEL_DEFAULTS inpFXChannelDefaults[64];
 
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+static u32 lpfLowFrequencyDefault = 0;
+static u32 lpfHighFrequencyDefault = 0;
+#else
 static u32 lpfHighFrequencyDefault = 0;
 static u32 lpfLowFrequencyDefault = 0;
+#endif
 #endif
 
 static inline bool GetGlobalFlagSet(u8 chan, u8 midiSet, s32 flag) {
@@ -602,6 +607,9 @@ static u16 _GetInputValue(struct SYNTH_VOICE *svoice /* r27 */, struct CTRL_DEST
   s32 vtmp;  // r30
   bool sign; // r25
 
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  sign = FALSE;
+#endif
   value = 0;
   for (i = 0; i < inp->numSource; ++i) {
     if (inp->source[i].combine & 0x10) {
@@ -646,8 +654,12 @@ static u16 _GetInputValue(struct SYNTH_VOICE *svoice /* r27 */, struct CTRL_DEST
         break;
       case 1:
         if (sign != FALSE) {
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+          vtmp = value + tmp - 0x2000;
+#else
           vtmp = (value + tmp);
           vtmp -= 0x2000;
+#endif
           value = CLAMP_INV(vtmp, -0x2000, 0x1FFF) + 0x2000;
         } else {
           vtmp = value + tmp;
@@ -715,8 +727,12 @@ static u16 _GetInputValue(struct SYNTH_VOICE *svoice /* r27 */, struct CTRL_DEST
         break;
       case 1:
         if (sign != FALSE) {
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+          vtmp = value + tmp - 0x2000;
+#else
           vtmp = (value + tmp);
           vtmp -= 0x2000;
+#endif
           value = CLAMP_INV(vtmp, -0x2000, 0x1FFF) + 0x2000;
         } else {
           value += tmp;

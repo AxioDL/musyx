@@ -249,9 +249,13 @@ SND_VOICEID sndFXCheck(SND_VOICEID vid) {
   MUSY_ASSERT_MSG(sndActive != FALSE, "Sound system is not initialized.");
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
   hwDisableIrq();
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  vid = synthValidateVoiceID(vid);
+#else
   if (vidGetInternalId(vid) == -1) {
     vid = -1;
   }
+#endif
   hwEnableIrq();
   return vid;
 #else
@@ -642,7 +646,7 @@ void sndSetITDDefault(u8 studio, bool musicITD, bool sfxITD) {
 
 
 */
-void synthActivateStudio(u8 studio, u32 isMaster, SND_STUDIO_TYPE type) {
+void synthActivateStudio(u8 studio, bool isMaster, SND_STUDIO_TYPE type) {
   MUSY_ASSERT_MSG(sndActive != FALSE, "Sound system is not initialized.");
   hwDisableIrq();
   synthAuxACallback[studio] = NULL;
@@ -777,7 +781,7 @@ bool synthAddStudioInput(u8 studio, SND_STUDIO_INPUT *in_desc) {
 //
 
 bool sndAddStudioInput(u8 studio, SND_STUDIO_INPUT *in_desc) {
-  u32 ret;
+  bool ret;
   MUSY_ASSERT_MSG(sndActive != FALSE, "Sound system is not initialized.");
   hwDisableIrq();
   ret = synthAddStudioInput(studio, in_desc);

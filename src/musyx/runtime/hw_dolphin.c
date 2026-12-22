@@ -21,11 +21,11 @@ u32 aramSize;
 static SND_SOME_CALLBACK userCallback;
 u8 salAIBufferIndex;
 static void *salAIBufferBase;
-static volatile u32 salDspIsDone;
-static volatile u32 salLogicIsWaiting;
-static volatile u32 salLogicActive;
+static volatile bool salDspIsDone;
+static volatile bool salLogicIsWaiting;
+static volatile bool salLogicActive;
 static volatile OSTick salLastTick;
-static volatile u32 salDspInitIsDone;
+static volatile bool salDspInitIsDone;
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
 static OSThreadQueue salWaitForDSPThreadQueue;
 #endif
@@ -34,11 +34,11 @@ static volatile u32 oldState;
 #else
 static volatile u32 oldState = 0;
 static volatile u16 hwIrqLevel = 0;
-static volatile u32 salDspInitIsDone = 0;
+static volatile bool salDspInitIsDone = 0;
 static volatile OSTick salLastTick = 0;
-static volatile u32 salLogicActive = 0;
-static volatile u32 salLogicIsWaiting = 0;
-static volatile u32 salDspIsDone = 0;
+static volatile bool salLogicActive = 0;
+static volatile bool salLogicIsWaiting = 0;
+static volatile bool salDspIsDone = 0;
 static void *salAIBufferBase = NULL;
 u8 salAIBufferIndex = 0;
 static SND_SOME_CALLBACK userCallback = NULL;

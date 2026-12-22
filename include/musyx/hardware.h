@@ -74,14 +74,14 @@ s32 hwInit(u32* frq, u16 numVoices, u32 flags);
 #endif
 void hwExit();
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
-// The Wii build takes a trailing parameter that it never reads.
+// The Wii build takes a trailing parameter that it never reads: 1 for streams, 0 for samples.
 void hwInitSamplePlayback(u32 v, u16 smpID, void* newsmp, u32 set_defadsr, u32 prio,
                           u32 callbackUserValue, u32 setSRC, u8 itdMode, u32 unused);
-#define HW_INIT_SAMPLE_UNUSED_ARG , 0
+#define HW_INIT_SAMPLE_UNUSED_ARG(isStream) , isStream
 #else
 void hwInitSamplePlayback(u32 v, u16 smpID, void* newsmp, u32 set_defadsr, u32 prio,
                           u32 callbackUserValue, u32 setSRC, u8 itdMode);
-#define HW_INIT_SAMPLE_UNUSED_ARG
+#define HW_INIT_SAMPLE_UNUSED_ARG(isStream)
 #endif
 void hwSetVolume(u32 v, u8 table, float vol, u32 pan, u32 span, float auxa, float auxb);
 void hwSetPitch(u32 v, u16 speed);
@@ -127,7 +127,10 @@ void* hwGetSampleExtraData(u32 voice);
 #endif
 void hwChangeStudioMix(u8 studio, u32 isMaster);
 void hwSetStreamLoopPS(u32 voice, u8 ps);
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 3)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+void hwFlushStream(void* base, u32 offset, u32 bytes, u8 hwStreamHandle, void (*callback)(size_t),
+                   MUSY_HOST_USER user, u32 voice);
+#elif MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 3)
 void hwFlushStream(void* base, u32 offset, u32 bytes, u8 hwStreamHandle, void (*callback)(size_t),
                    MUSY_HOST_USER user);
 #else
