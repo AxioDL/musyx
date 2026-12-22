@@ -42,6 +42,18 @@ STEP SetUpAccelerator(void) {
   LOAD_PORT(gAdpcmSampleBefore);
 }
 
+/* BUG: the difference of two samples can have 17 bits, but it is limited to 16. Between two samples
+ * that are further apart, the results are too close to the first one: halfway from -32000 to 32000
+ * is -15616 instead of 0. The fix uses half of it, and products that are doubled, which
+ * can be off by one more. TIMING: it takes one more instruction for every result. */
+#if MUSY_FIX_DSP_BUGS
+#define HALVE_DIFFERENCE(accumulator) DspArithmeticShiftRight(accumulator, 1)
+#define SCALE_DIFFERENCES() DspDoubleProducts()
+#else
+#define HALVE_DIFFERENCE(accumulator) (void)0
+#define SCALE_DIFFERENCES() DspKeepProducts()
+#endif
+
 /* The registers of both resamplers. */
 enum {
   kSampleRegister = DSP_AR1, /* the accelerator's port for samples */
@@ -328,6 +340,7 @@ void ResampleLinearly(void) {
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   DECODE();
   DspSubtractRegister(DSP_ACC1, DSP_AX0L);
+  HALVE_DIFFERENCE(DSP_ACC1);
   DspStoreIncrement(kStep, DSP_AC1M);
   DECODE();
   DspStoreIncrement(kStep, DSP_AC0L);
@@ -340,6 +353,7 @@ void ResampleLinearly(void) {
   DspLoadIncrement(DSP_AX0L, DSP_AR2);
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   DspSubtractRegister(DSP_ACC1, DSP_AX0L);
+  HALVE_DIFFERENCE(DSP_ACC1);
   DspStoreIncrement(kStep, DSP_AC1M);
   DspStoreIncrement(kStep, DSP_AC0L);
   DspStoreIncrement(kStep, DSP_AX0L);
@@ -358,7 +372,7 @@ void ResampleLinearly(void) {
   } while (0)
 
   DspUnsignedLowHalves();
-  DspKeepProducts();
+  SCALE_DIFFERENCES();
   DspUse40Bits();
   fromSteps = ADDRESS_OF(steps);
   to = gWork.state.block;
@@ -440,7 +454,7 @@ void ResampleLinearly(void) {
 
   /* $AR0 is at the second of the two samples. */
   DspUnsignedLowHalves();
-  DspKeepProducts();
+  SCALE_DIFFERENCES();
   DspUse40Bits();
   results = gWork.state.block;
   fromSteps = ADDRESS_OF(steps);
@@ -452,6 +466,7 @@ void ResampleLinearly(void) {
   DspLoad(DSP_AX1H, DSP_AR0);
   DspLoadStep(DSP_AX0H, DSP_AR0);
   DspSubtractRegister(DSP_ACC0, DSP_AX0H);
+  HALVE_DIFFERENCE(DSP_ACC0);
   difference = distance;
   DspLoadIncrement(DSP_AX1L, DSP_AR2);
   DspMultiplyRegisters(DSP_AX0H, DSP_AX1L);
