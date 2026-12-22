@@ -5,6 +5,7 @@ set(MUSY_TARGET MUSY_TARGET_PC)
 
 option(MUSYX_ENABLE_SDL "Build the optional SDL device adapter" ON)
 option(MUSYX_BUILD_TESTS "Build PC backend tests" OFF)
+option(MUSYX_BUILD_DSP "Build the DSP program with gc-audiator" OFF)
 # The debugger is a PC-only runtime facility. The runtime instrumentation is
 # part of MusyX, while debugger_core is intentionally client-side: applications
 # may compile src/musyx/debugger/debugger_core.cpp and implement their own UI
@@ -117,4 +118,9 @@ if (MUSYX_BUILD_TESTS)
     target_include_directories(musyx_pc_versions PRIVATE src/musyx/runtime)
     target_link_libraries(musyx_pc_versions PRIVATE musyx)
     add_test(NAME musyx_pc_versions COMMAND musyx_pc_versions)
+endif ()
+
+if (MUSYX_BUILD_DSP)
+    enable_testing()
+    add_subdirectory(src/musyx/dsp)
 endif ()
