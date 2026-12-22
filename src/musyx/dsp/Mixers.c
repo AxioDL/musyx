@@ -449,11 +449,15 @@ void RampSurroundB(void) {
   RAMP_TWO(auxBSurround, surround, center, SAME_SAMPLES);
 }
 
-/* This one sets the wrong register for the right side of bus A, so with a delay the left side gets
- * the samples of the right one. */
+/* BUG: this one sets the wrong register for the right side of bus A, so with a delay the left side
+ * gets the samples of the right one. */
 void RampSurroundAB(void) {
   RAMP_TWO(left, right, left, gWork.state.right);
+#if MUSY_FIX_DSP_BUGS
+  RAMP_TWO(auxALeft, auxARight, left, gWork.state.right);
+#else
   RAMP_TWO_WITH(from, auxALeft, auxARight, left, gWork.state.right);
+#endif
   RAMP_TWO(auxBLeft, auxBRight, left, gWork.state.right);
   RAMP_TWO(surround, auxASurround, center, SAME_SAMPLES);
   RAMP_ONE(auxBSurround, center);
