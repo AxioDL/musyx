@@ -10,8 +10,8 @@ enum {
   kUnknownCommand = 0xbaad, /* high half, before the command */
 };
 
-/* The last command. 2.0.0 also accepts the one after it, which then is the first mixer. */
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)
+/* BUG: 2.0.0 also accepts the command after the last one, which then is the first mixer. */
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1) || MUSY_FIX_DSP_BUGS
 enum { kLastCommand = kCommandCount - 1 };
 #else
 enum { kLastCommand = kCommandCount };
@@ -49,6 +49,11 @@ __attribute__((dsp_entry)) void Start(void) {
   gWork.state.surroundPosition = history;
   DspClear(DSP_ACC0);
   gWork.state.alwaysZero = zero;
+  /* BUG: nothing sets this at first, and nothing clears data memory. If it is not 0, the compressor
+   * uses what is behind its table for as many frames. */
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1) && MUSY_FIX_DSP_BUGS
+  gWork.state.compressorStep = zero;
+#endif
 
   Tell(kReady);
   GO_TO ReceiveCommands();
