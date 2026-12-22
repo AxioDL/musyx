@@ -262,8 +262,13 @@ void MixAuxBSurroundThenRampBoth(void) {
   GO_TO RampAuxBBoth();
 }
 
-/* This one forgets the last sample. */
+/* BUG: this one does not store the last sample, so the CPU fades out from an old one when the voice
+ * stops, which can click. */
+#if MUSY_FIX_DSP_BUGS
+void RampAuxBSurround(void) { RAMP_ONE(auxBSurround, center); }
+#else
 void RampAuxBSurround(void) { RAMP_ONE_ONLY(auxBSurround, center); }
+#endif
 
 void RampAuxBSurroundThenMixLeft(void) {
   RAMP_ONE(auxBSurround, center);
