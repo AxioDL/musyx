@@ -210,10 +210,18 @@ void ReadMoreCommands(void) {
   uint16_t size DSP_REG("AC1.M");
   uint16_t list DSP_REG("AR0");
 
-  /* The size is a multiple of this, but not rounded up from everything. */
+  /* BUG: the size becomes a multiple of 16, but the CPU gives multiples of 4, and only 3 are added.
+   * So up to 12 bytes at the end of the list are not loaded, and what was there from the last list
+   * runs instead. That mostly ends in a halt for an unknown command. Only the first list is safe,
+   * as its size comes with a mail. The CPU starts another one after about 0xc0 words, which takes
+   * many studios. */
   enum {
     kSizeUnit = 16,
+#if MUSY_FIX_DSP_BUGS
+    kSizeRounding = kSizeUnit - 1,
+#else
     kSizeRounding = 3,
+#endif
   };
 
   DspUse16Bits(DspWithLoad(DSP_AC0M, DSP_AR0));

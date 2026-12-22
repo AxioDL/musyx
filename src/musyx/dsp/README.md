@@ -42,6 +42,26 @@ the optimization level: 1, 2, 3, s or z, which all match.
 | `NextProgram.c`              | Handing the DSP to another program, such as the one for memory cards  |
 | `Musyx.h`, `Protocol.h`      | The structures shared with the CPU, data memory, and the mails        |
 
+## Bugs of the originals
+
+They are marked with `BUG:` in the source, and fixed with `MUSY_FIX_DSP_BUGS`. The build also makes the
+fixed programs, as `fixed-<version>.bin`. ✗ has the bug, – does not.
+
+| Bug                                                                                              | File        | 1.5.0–2.0.0 | 2.0.1 | 2.0.3 | 2.0.4 | 2.0.5 |
+| ------------------------------------------------------------------------------------------------ | ----------- | :---------: | :---: | :---: | :---: | :---: |
+| Up to 12 bytes at the end of a second or later command list are lost, which mostly halts the DSP | `Studio.c`  |      ✗      |   ✗   |   ✗   |   ✗   |   ✗   |
+| Linear resampling is wrong between samples that are more than 32767 apart                        | `Sources.c` |      ✗      |   ✗   |   ✗   |   ✗   |   ✗   |
+| A silent voice with a delay stores the last block of the voice before it                         | `Voice.c`   |      ✗      |   ✗   |   ✗   |   ✗   |   ✗   |
+| Linear resampling keeps wrong samples after a block with less than two new ones                  | `Sources.c` |      ✗      |   ✗   |   ✗   |   –   |   –   |
+| Command 0x12, which does not exist, runs a mixer                                                 | `Main.c`    |      ✗      |   –   |   –   |   –   |   –   |
+| Ramps with surround play the right side of bus A on the left if there is a delay                 | `Mixers.c`  |      ✗      |   –   |   –   |   –   |   –   |
+| The compressor's first step is not set (the 2.0.4 runtime does not use it)                       | `Main.c`    |      –      |   ✗   |   ✗   |   ✗   |   ✗   |
+| Volume ramps of bus B's surround do not store the last sample, which can click                   | `Mixers.c`  |      –      |   ✗   |   ✗   |   ✗   |   ✗   |
+| Voices that are not resampled play what is left in the buffer                                    | `Sources.c` |      –      |   –   |   –   |   –   |   ✗   |
+
+All were confirmed by running the originals in Dolphin's DSP interpreter, and are gone in the fixed
+programs. The fixes were not tested on a console yet.
+
 ## Credits
 
 - [Dolphin](https://github.com/dolphin-emu/dolphin): the names and meanings of the commands, from its

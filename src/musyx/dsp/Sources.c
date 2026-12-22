@@ -42,6 +42,18 @@ STEP SetUpAccelerator(void) {
   LOAD_PORT(gAdpcmSampleBefore);
 }
 
+/* BUG: the difference of two samples can have 17 bits, but it is limited to 16. Between two samples
+ * that are further apart, the results are too close to the first one: halfway from -32000 to 32000
+ * is -15616 instead of 0. The fix uses half of it, and products that are doubled, which
+ * can be off by one more. TIMING: it takes one more instruction for every result. */
+#if MUSY_FIX_DSP_BUGS
+#define HALVE_DIFFERENCE(accumulator) DspArithmeticShiftRight(accumulator, 1)
+#define SCALE_DIFFERENCES() DspDoubleProducts()
+#else
+#define HALVE_DIFFERENCE(accumulator) (void)0
+#define SCALE_DIFFERENCES() DspKeepProducts()
+#endif
+
 /* The registers of both resamplers. */
 enum {
   kSampleRegister = DSP_AR1, /* the accelerator's port for samples */
@@ -328,6 +340,7 @@ void ResampleLinearly(void) {
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   DECODE();
   DspSubtractRegister(DSP_ACC1, DSP_AX0L);
+  HALVE_DIFFERENCE(DSP_ACC1);
   DspStoreIncrement(kStep, DSP_AC1M);
   DECODE();
   DspStoreIncrement(kStep, DSP_AC0L);
@@ -340,6 +353,7 @@ void ResampleLinearly(void) {
   DspLoadIncrement(DSP_AX0L, DSP_AR2);
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   DspSubtractRegister(DSP_ACC1, DSP_AX0L);
+  HALVE_DIFFERENCE(DSP_ACC1);
   DspStoreIncrement(kStep, DSP_AC1M);
   DspStoreIncrement(kStep, DSP_AC0L);
   DspStoreIncrement(kStep, DSP_AX0L);
@@ -358,7 +372,7 @@ void ResampleLinearly(void) {
   } while (0)
 
   DspUnsignedLowHalves();
-  DspKeepProducts();
+  SCALE_DIFFERENCES();
   DspUse40Bits();
   fromSteps = ADDRESS_OF(steps);
   to = gWork.state.block;
@@ -399,18 +413,28 @@ void ResampleLinearly(void) {
   DspClear(DSP_ACC0);
   DspLoadIncrement(DSP_AC0L, DSP_AR2);
 
-  /* Only the last two samples matter, so the first two are not stored. */
+  /* BUG: only the last two samples matter here, so the first two are not stored. But all four are
+   * kept for the next block, so after a block with less than two new samples the oldest ones are
+   * whatever is before the buffer. That is heard if the voice then changes to a filter. */
+#if MUSY_FIX_DSP_BUGS
+  LoadLastSamples();
+#else
   to = ADDRESS_OF(scratch);
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   COPY_LAST_SAMPLE();
   DspLoad(DSP_AC1M, DSP_AR2);
   DspStoreIncrement(kSampleBuffer, DSP_AC1M);
+#endif
 
   CountSamples();
 
   mask = kPositionMask; /* not used */
+#if MUSY_FIX_DSP_BUGS
+  position = ADDRESS_OF(scratch) + 3;
+#else
   position = ADDRESS_OF(scratch) + 1;
+#endif
   port = DSP_SAMPLE_ADDRESS;
   toSteps = ADDRESS_OF(steps);
   DspBeginLoop(DSP_IX0);
@@ -440,7 +464,7 @@ void ResampleLinearly(void) {
 
   /* $AR0 is at the second of the two samples. */
   DspUnsignedLowHalves();
-  DspKeepProducts();
+  SCALE_DIFFERENCES();
   DspUse40Bits();
   results = gWork.state.block;
   fromSteps = ADDRESS_OF(steps);
@@ -452,6 +476,7 @@ void ResampleLinearly(void) {
   DspLoad(DSP_AX1H, DSP_AR0);
   DspLoadStep(DSP_AX0H, DSP_AR0);
   DspSubtractRegister(DSP_ACC0, DSP_AX0H);
+  HALVE_DIFFERENCE(DSP_ACC0);
   difference = distance;
   DspLoadIncrement(DSP_AX1L, DSP_AR2);
   DspMultiplyRegisters(DSP_AX0H, DSP_AX1L);
@@ -463,8 +488,9 @@ void ResampleLinearly(void) {
 
 #endif
 
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 5)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 5) && !MUSY_FIX_DSP_BUGS
 
+/* BUG: voices can still choose this, and then play what the last one left in the buffer. */
 void CopySamples(void) {}
 
 #else
