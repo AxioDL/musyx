@@ -454,7 +454,11 @@ void hwSetFilter(u32 v, u8 mode, u16 coefA, u16 coefB) {
 
 static void SetupITD(DSPvoice *dsp_vptr, u8 pan) {
   dsp_vptr->itdShiftL = ((u16 *)itdOffTab)[pan];
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  dsp_vptr->itdShiftR = 32 - dsp_vptr->itdShiftL;
+#else
   dsp_vptr->itdShiftR = 32 - itdOffTab[pan];
+#endif
   dsp_vptr->changed[0] |= 0x200;
 }
 
@@ -602,6 +606,11 @@ u32 hwGetPos(u32 v) {
 #endif
     pos = dspVoice[v].currentAddr - ((u32)dspVoice[v].smp_info.addr / 2);
     break;
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  default:
+    pos = 0;
+    break;
+#endif
   }
 
   return pos;
@@ -609,7 +618,10 @@ u32 hwGetPos(u32 v) {
 }
 
 // 1.5 Patch 3 (note 52): transfers report completion through a per-transfer callback
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 3)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+void hwFlushStream(void *base, u32 offset, u32 bytes, u8 hwStreamHandle, void (*callback)(size_t),
+                   MUSY_HOST_USER user, u32 voice) {
+#elif MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 3)
 void hwFlushStream(void *base, u32 offset, u32 bytes, u8 hwStreamHandle, void (*callback)(size_t),
                    MUSY_HOST_USER user) {
 #else

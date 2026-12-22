@@ -10,6 +10,20 @@
 
 #include <stdint.h>
 
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+SEQ_INSTANCE seqInstance[8];
+u16 seqMIDIPriority[8][16];
+static NOTE seqNote[256];
+
+SEQ_INSTANCE *seqActiveRoot = NULL;
+SEQ_INSTANCE *seqPausedRoot = NULL;
+SEQ_INSTANCE *seqFreeRoot = NULL;
+static SEQ_INSTANCE *cseq = NULL;
+static NOTE *noteFree = NULL;
+static u32 curSeqId = 0;
+static bool8 curFadeOutState = 0;
+static u32 seq_next_id = 0;
+#else
 static NOTE seqNote[256];
 SEQ_INSTANCE seqInstance[8];
 u16 seqMIDIPriority[8][16];
@@ -31,6 +45,7 @@ static SEQ_INSTANCE *cseq = NULL;
 SEQ_INSTANCE *seqFreeRoot = NULL;
 SEQ_INSTANCE *seqPausedRoot = NULL;
 SEQ_INSTANCE *seqActiveRoot = NULL;
+#endif
 
 static void ClearNotes() {
   NOTE *ln = NULL; // r30
@@ -298,7 +313,11 @@ static void HandleKeyOffNotes() {
     n = cseq->noteKeyOff;
     while (n != NULL) {
       nn = n->next;
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+      if (n->id != SND_ID_ERROR && synthValidateVoiceID(n->id) == SND_ID_ERROR) {
+#else
       if (n->id != SND_ID_ERROR && sndFXCheck(n->id) == SND_ID_ERROR) {
+#endif
         seqFreeKeyOffNote(n);
       }
 
@@ -352,7 +371,12 @@ u32 seqGetPrivateId(u32 seqId) {
   return SND_ID_ERROR;
 }
 
-static void DoPrgChange(SEQ_INSTANCE *seq, u8 prg, u8 midi) {
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+static inline
+#else
+static
+#endif
+    void DoPrgChange(SEQ_INSTANCE *seq, u8 prg, u8 midi) {
   seqMIDIPriority[curSeqId][midi] = 0xFFFF;
   if (midi != 9) {
     prg = seq->normTrans[prg];
@@ -610,6 +634,31 @@ static void SetTickDelta(SEQ_SECTION *section, u32 deltaTime) {
 #endif
 }
 
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+static void HandleMasterTrack(u8 secIndex) {
+  u32 time;
+  MTRACK_DATA *data;
+  SEQ_SECTION *section;
+
+  section = &cseq->section[secIndex];
+  if (section->mTrack.base != NULL) {
+    while ((time = (data = section->mTrack.addr)->time) != -1) {
+      if (time > section->time[section->timeIndex].high) {
+        break;
+      }
+
+      if ((cseq->arrbase->info & 0x40000000) != 0) {
+        synthSetBpm((section->bpm = data->bpm) >> 10, curSeqId, secIndex);
+      } else {
+        synthSetBpm(data->bpm, curSeqId, secIndex);
+        section->bpm = section->mTrack.addr->bpm << 10;
+      }
+
+      ++section->mTrack.addr;
+    }
+  }
+}
+#else
 static void HandleMasterTrack(u8 secIndex) {
   SEQ_SECTION *section; // r31
 
@@ -648,6 +697,7 @@ static void RewindMTrack(u8 secIndex, u32 deltaTime) {
   HandleMasterTrack(secIndex);
   SetTickDelta(cseq->section + secIndex, deltaTime);
 }
+#endif
 
 static void StartPause(SEQ_INSTANCE *si) {
   if (si->prev != NULL) {
@@ -1469,7 +1519,15 @@ static bool HandleTrackEvents(u8 secIndex, u32 deltaTime) {
 #else
       section->time.high = cseq->arrbase->loopPoint[secIndex];
 #endif
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+      if (cseq->section[secIndex].mTrack.base != NULL) {
+        cseq->section[secIndex].mTrack.addr = cseq->section[secIndex].mTrack.base;
+        HandleMasterTrack(secIndex);
+        SetTickDelta(cseq->section + secIndex, deltaTime);
+      }
+#else
       RewindMTrack(secIndex, deltaTime);
+#endif
       section->loopCnt += 1;
       InitTrackEventsSection(secIndex);
       continue;
@@ -1495,7 +1553,7 @@ void seqHandle(u32 deltaTime) {
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 1)
   u32 j;                // r28
 #endif
-  u32 eventsActive;     // r25
+  bool eventsActive;    // r25
   u32 notesActive;      // r24
   SEQ_INSTANCE *si;     // r30
   SEQ_INSTANCE *nextSi; // r27

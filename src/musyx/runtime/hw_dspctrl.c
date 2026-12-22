@@ -623,8 +623,8 @@ void salDeactivateStudio(u8 studio) { dspStudio[studio].state = DSP_STUDIO_STATE
 
 // 1.5 Patch 3 (note 53): volume ramps are checked for rounding errors
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 3)
-static u32 salCheckVolErrorAndResetDelta(u16 *dsp_vol, u16 *dsp_delta, u16 *last_vol, u16 targetVol,
-                                         u16 *resetFlags, u16 resetMask) {
+static bool salCheckVolErrorAndResetDelta(u16 *dsp_vol, u16 *dsp_delta, u16 *last_vol,
+                                          u16 targetVol, u16 *resetFlags, u16 resetMask) {
   s16 d; // r31
   s16 x; // r30
 
@@ -867,16 +867,16 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
   _PB *last_pb;                                 // r20
   u32 VoiceDone;                                // r1+0xC4
 #if MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1)
-  u32 needsDelta;                               // r19
+  bool needsDelta; // r19
 #endif
 
-  u32 newVoice;       // r1+0xC0
+  bool newVoice;      // r1+0xC0
   _SPB *spb;          // r26
   DSPstudioinfo *stp; // r29
 #ifdef _DEBUG
   u32 dbgActiveVoices; // r1+0xBC
 #endif
-  u32 procVoiceFlag; // r1+0xB8
+  bool procVoiceFlag; // r1+0xB8
 
 #ifdef _DEBUG
   dbgActiveVoices = 0;
@@ -1127,6 +1127,9 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
             } break;
             default:
               MUSY_ASSERT(FALSE);
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+              base = addr = 0;
+#endif
               break;
             }
             pb->addr.currentAddressHi = addr >> 0x10;
@@ -1185,6 +1188,9 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
 #endif
             } else {
               u32 zeroAddr; // r1+0x98
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+              u32 tmp_addr; // declared per block in the Trilogy version
+#endif
               pb->addr.loopFlag = 0;
               switch (dsp_vptr->smp_info.compType) {
               case SAMPLE_TYPE_ADPCM:
@@ -1223,6 +1229,11 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
 #endif
                 zeroAddr = dspARAMZeroBuffer >> 1;
                 break;
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+              default:
+                zeroAddr = tmp_addr = 0;
+                break;
+#endif
               }
               pb->addr.loopAddressHi = zeroAddr >> 16;
               pb->addr.loopAddressLo = zeroAddr;
@@ -1462,14 +1473,14 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
                                               dsp_vptr->volS, rampResetOffsetFlags, 4);
 #else
             if ((pb->mixerCtrl & 3) != 0) {
-              u32 localNeedsDelta; // r1+0x98
+              bool localNeedsDelta; // r1+0x98
               localNeedsDelta =
                   salCheckVolErrorAndResetDelta(&pb->mix.vL, &pb->mix.vDeltaL, &dsp_vptr->lastVolL,
                                                 dsp_vptr->volL, rampResetOffsetFlags, 1);
               localNeedsDelta |=
                   salCheckVolErrorAndResetDelta(&pb->mix.vR, &pb->mix.vDeltaR, &dsp_vptr->lastVolR,
                                                 dsp_vptr->volR, rampResetOffsetFlags, 2);
-              if ((localNeedsDelta | (pb->mix.vL | pb->mix.vR)) == 0) {
+              if ((localNeedsDelta | ((bool)pb->mix.vL | (bool)pb->mix.vR)) == 0) {
                 pb->mixerCtrl &= 0xFFFFFFFC;
               } else {
                 pb->mixerCtrl |= 8;
@@ -1480,11 +1491,11 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
             }
             if ((pb->mixerCtrl & 4) != 0) {
               if (stp->type == SND_STUDIO_TYPE_STD) {
-                u32 localNeedsDelta; // r1+0x94
+                bool localNeedsDelta; // r1+0x94
                 localNeedsDelta = salCheckVolErrorAndResetDelta(&pb->mix.vS, &pb->mix.vDeltaS,
                                                                 &dsp_vptr->lastVolS, dsp_vptr->volS,
                                                                 rampResetOffsetFlags, 4);
-                if ((pb->mix.vS | localNeedsDelta) == 0) {
+                if (((bool)pb->mix.vS | localNeedsDelta) == 0) {
                   pb->mixerCtrl &= 0xFFFFFFFB;
                 } else {
                   pb->mixerCtrl |= 8;
@@ -1530,7 +1541,7 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
           }
 #if MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1)
           else if ((pb->mixerCtrl & 1) != 0) {
-            u32 localNeedsDelta; // r1+0x84
+            bool localNeedsDelta; // r1+0x84
             localNeedsDelta = salCheckVolErrorAndResetDelta(&pb->mix.vAuxAL, &pb->mix.vDeltaAuxAL,
                                                             &dsp_vptr->lastVolLa, dsp_vptr->volLa,
                                                             rampResetOffsetFlags, 8);
@@ -1540,7 +1551,8 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
             localNeedsDelta |= salCheckVolErrorAndResetDelta(&pb->mix.vAuxAS, &pb->mix.vDeltaAuxAS,
                                                              &dsp_vptr->lastVolSa, dsp_vptr->volSa,
                                                              rampResetOffsetFlags, 0x20);
-            if ((localNeedsDelta | (pb->mix.vAuxAS | (pb->mix.vAuxAL | pb->mix.vAuxAR))) == 0) {
+            if ((localNeedsDelta |
+                 ((bool)pb->mix.vAuxAS | ((bool)pb->mix.vAuxAL | (bool)pb->mix.vAuxAR))) == 0) {
               pb->mixerCtrl &= ~1;
             } else {
               needsDelta = 1;
@@ -1553,14 +1565,14 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
 #else
           else {
             if ((pb->mixerCtrl & 0x30) != 0) {
-              u32 localNeedsDelta; // r1+0x90
+              bool localNeedsDelta; // r1+0x90
               localNeedsDelta = salCheckVolErrorAndResetDelta(&pb->mix.vAuxAL, &pb->mix.vDeltaAuxAL,
                                                               &dsp_vptr->lastVolLa, dsp_vptr->volLa,
                                                               rampResetOffsetFlags, 8);
               localNeedsDelta |= salCheckVolErrorAndResetDelta(
                   &pb->mix.vAuxAR, &pb->mix.vDeltaAuxAR, &dsp_vptr->lastVolRa, dsp_vptr->volRa,
                   rampResetOffsetFlags, 0x10);
-              if ((localNeedsDelta | (pb->mix.vAuxAL | pb->mix.vAuxAR)) == 0) {
+              if ((localNeedsDelta | ((bool)pb->mix.vAuxAL | (bool)pb->mix.vAuxAR)) == 0) {
                 pb->mixerCtrl &= ~0x30;
               } else {
                 pb->mixerCtrl |= 0x40;
@@ -1570,11 +1582,11 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
               pb->mix.vDeltaAuxAR = 0;
             }
             if ((pb->mixerCtrl & 0x80) != 0) {
-              u32 localNeedsDelta; // r1+0x8C
+              bool localNeedsDelta; // r1+0x8C
               localNeedsDelta = salCheckVolErrorAndResetDelta(&pb->mix.vAuxAS, &pb->mix.vDeltaAuxAS,
                                                               &dsp_vptr->lastVolSa, dsp_vptr->volSa,
                                                               rampResetOffsetFlags, 0x20);
-              if ((pb->mix.vAuxAS | localNeedsDelta) == 0) {
+              if (((bool)pb->mix.vAuxAS | localNeedsDelta) == 0) {
                 pb->mixerCtrl &= ~0x80;
               } else {
                 pb->mixerCtrl |= 0x100;
@@ -1645,7 +1657,7 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
             }
           } else if (stp->type == SND_STUDIO_TYPE_STD) {
             if ((pb->mixerCtrl & (MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1) ? 2 : 0x600)) != 0) {
-              u32 localNeedsDelta; // r1+0x80
+              bool localNeedsDelta; // r1+0x80
               localNeedsDelta = salCheckVolErrorAndResetDelta(&pb->mix.vAuxBL, &pb->mix.vDeltaAuxBL,
                                                               &dsp_vptr->lastVolLb, dsp_vptr->volLb,
                                                               rampResetOffsetFlags, 0x40);
@@ -1656,13 +1668,14 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
               localNeedsDelta |= salCheckVolErrorAndResetDelta(
                   &pb->mix.vAuxBS, &pb->mix.vDeltaAuxBS, &dsp_vptr->lastVolSb, dsp_vptr->volSb,
                   rampResetOffsetFlags, 0x100);
-              if ((localNeedsDelta | (pb->mix.vAuxBS | (pb->mix.vAuxBL | pb->mix.vAuxBR))) == 0) {
+              if ((localNeedsDelta |
+                   ((bool)pb->mix.vAuxBS | ((bool)pb->mix.vAuxBL | (bool)pb->mix.vAuxBR))) == 0) {
                 pb->mixerCtrl &= ~2;
               } else {
                 needsDelta = 1;
               }
 #else
-              if ((localNeedsDelta | (pb->mix.vAuxBL | pb->mix.vAuxBR)) == 0) {
+              if ((localNeedsDelta | ((bool)pb->mix.vAuxBL | (bool)pb->mix.vAuxBR)) == 0) {
                 pb->mixerCtrl &= ~0x600;
               } else {
                 pb->mixerCtrl |= 0x800;
@@ -1677,11 +1690,11 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
             }
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)
             if ((pb->mixerCtrl & 0x1000) != 0) {
-              u32 localNeedsDelta; // r1+0x84
+              bool localNeedsDelta; // r1+0x84
               localNeedsDelta = salCheckVolErrorAndResetDelta(&pb->mix.vAuxBS, &pb->mix.vDeltaAuxBS,
                                                               &dsp_vptr->lastVolSb, dsp_vptr->volSb,
                                                               rampResetOffsetFlags, 0x100);
-              if ((pb->mix.vAuxBS | localNeedsDelta) == 0) {
+              if (((bool)pb->mix.vAuxBS | localNeedsDelta) == 0) {
                 pb->mixerCtrl &= ~0x1000;
               } else {
                 pb->mixerCtrl |= 0x2000;
@@ -1692,7 +1705,7 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
 #endif
           } else if ((pb->mixerCtrl &
                       (MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1) ? 0x10 : 0x4600)) != 0) {
-            u32 localNeedsDelta; // r1+0x7C
+            bool localNeedsDelta; // r1+0x7C
             localNeedsDelta = salCheckVolErrorAndResetDelta(&pb->mix.vAuxBL, &pb->mix.vDeltaAuxBL,
                                                             &dsp_vptr->lastVolLb, dsp_vptr->volLb,
                                                             rampResetOffsetFlags, 0x40);
@@ -1700,7 +1713,7 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
                                                              &dsp_vptr->lastVolRb, dsp_vptr->volRb,
                                                              rampResetOffsetFlags, 0x80);
 #if MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1)
-            if ((localNeedsDelta | (pb->mix.vAuxBL | pb->mix.vAuxBR)) == 0) {
+            if ((localNeedsDelta | ((bool)pb->mix.vAuxBL | (bool)pb->mix.vAuxBR)) == 0) {
               if ((pb->mix.vAuxAS | pb->mix.vDeltaAuxAS) == 0) {
                 pb->mixerCtrl &= ~0x10;
               }
@@ -1708,7 +1721,7 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
               needsDelta = 1;
             }
 #else
-            if ((localNeedsDelta | (pb->mix.vAuxBL | pb->mix.vAuxBR)) == 0) {
+            if ((localNeedsDelta | ((bool)pb->mix.vAuxBL | (bool)pb->mix.vAuxBR)) == 0) {
               pb->mixerCtrl &= ~0x4600;
             } else {
               pb->mixerCtrl |= 0x800;

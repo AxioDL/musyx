@@ -1,3 +1,10 @@
+#include "musyx/version.h"
+
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+// The Trilogy version calls the library square root instead of inlining it
+#define MSL_NO_INLINE_SQRT
+#endif
+
 #include "musyx/musyx.h"
 
 #include "musyx/hardware.h"
@@ -5,6 +12,10 @@
 
 #include "musyx/sal.h"
 #include "musyx/synth.h"
+
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+#define sqrtf(x) (float)sqrt(x)
+#endif
 
 static u8 s3dCallCnt;
 static SND_EMITTER *s3dEmitterRoot;
@@ -404,7 +415,9 @@ typedef struct START_GROUP {
 #define RUN_LIST_SIZE 128
 #endif
 
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+static SND_S3D_OCCLUSION_CALLBACK s3dOcclusionCallback; // size: 0x4
+#elif MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)
 static START_GROUP startGroup[START_GROUP_SIZE]; // size: 0x400
 
 static u8 startGroupNum;                            // size: 0x1
@@ -425,8 +438,13 @@ static void CalcEmitter(SND_EMITTER *em, f32 *vol, f32 *doppler, f32 *xPan, f32 
   SND_FVECTOR d;                                // r1+0x44
   SND_FVECTOR v;                                // r1+0x38
   SND_FVECTOR p;                                // r1+0x2C
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  f32 distance; // r61
+  f32 relspeed; // r60
+#else
   f32 relspeed;                                 // r60
   f32 distance;                                 // r61
+#endif
   f32 new_distance;                             // r59
   f32 ft;                                       // r63
   f32 vd;                                       // r62
@@ -1184,8 +1202,8 @@ void sndSet3DEmitterOcclusionCallback(SND_S3D_OCCLUSION_CALLBACK callback) {
 }
 #endif
 
-#if MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1)
-// Before the occlusion callback was added, these were declared after AddEmitter
+#if MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1) || MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+// Only 2.0.1 to 2.0.3 declare these before AddEmitter
 static START_GROUP startGroup[START_GROUP_SIZE]; // size: 0x400
 
 static u8 startGroupNum;                            // size: 0x1

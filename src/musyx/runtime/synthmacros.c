@@ -495,7 +495,7 @@ static void mcmdStartSample(SYNTH_VOICE *svoice, MSTEP *cstep) {
   hwInitSamplePlayback(svoice->id & 0xFF, smp, &newsmp, (svoice->cFlags & 0x100) == 0,
                        ((u32)svoice->prio << 24) | ((u32)svoice->age >> 15), svoice->id,
                        (svoice->cFlags & 0x80000000000) == 0,
-                       svoice->itdMode HW_INIT_SAMPLE_UNUSED_ARG);
+                       svoice->itdMode HW_INIT_SAMPLE_UNUSED_ARG(0));
 
   svoice->sInfo = newsmp.info;
 
@@ -1314,8 +1314,8 @@ static void mcmdVarCalculation(SYNTH_VOICE *svoice, MSTEP *cstep, u8 op) {
     s2 = varGet(svoice, (u8)(cstep->para[1] >> 8), cstep->para[1] >> 16);
   }
   switch (op) {
-  case 4:
   case 0:
+  case 4:
     t = (s1 + s2);
     break;
   case 1:
@@ -1327,6 +1327,11 @@ static void mcmdVarCalculation(SYNTH_VOICE *svoice, MSTEP *cstep, u8 op) {
   case 3:
     t = s2 != 0 ? (s1 / s2) : 0;
     break;
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  default:
+    t = 0;
+    break;
+#endif
   }
 
   varSet(svoice, (u8)(cstep->para[0] >> 8), (u8)(cstep->para[0] >> 0x10),
@@ -1354,6 +1359,11 @@ static void mcmdIfVarCompare(SYNTH_VOICE *svoice, MSTEP *cstep, u8 cmp) {
   case 1:
     result = (a < b);
     break;
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  default:
+    result = 0;
+    break;
+#endif
   }
 
   if ((u8)(cstep->para[1] >> 8) != 0) {
@@ -1428,7 +1438,7 @@ static void mcmdSRCModeSelect(SYNTH_VOICE *svoice, MSTEP *cstep) {
 static void mcmdSetKeyGroup(SYNTH_VOICE *svoice, MSTEP *cstep) {
   u32 i;    // r31
   u8 kg;    // r30
-  u32 kill; // r29
+  bool kill; // r29
 
   svoice->keyGroup = 0;
   kg = (u8)(cstep->para[0] >> 8);
@@ -2042,7 +2052,12 @@ u32 macStart(u16 macid, u8 priority, u8 maxVoices,
       svoice->setup.studio = studio;
       svoice->setup.itdMode = itd != 0 ? 0 : 1;
       svoice->mesgNum = svoice->mesgRead = svoice->mesgWrite = 0;
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+      svoice->id = voice | (macid << 16);
+      svoice->id |= key << 8;
+#else
       svoice->id = voice | ((macid << 16) | (key << 8));
+#endif
 
       voiceSetPriority(svoice, priority);
 

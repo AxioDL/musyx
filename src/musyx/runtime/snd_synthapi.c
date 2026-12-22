@@ -249,9 +249,13 @@ SND_VOICEID sndFXCheck(SND_VOICEID vid) {
   MUSY_ASSERT_MSG(sndActive != FALSE, "Sound system is not initialized.");
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
   hwDisableIrq();
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  vid = synthValidateVoiceID(vid);
+#else
   if (vidGetInternalId(vid) == -1) {
     vid = -1;
   }
+#endif
   hwEnableIrq();
   return vid;
 #else

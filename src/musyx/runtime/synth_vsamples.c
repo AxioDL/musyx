@@ -94,12 +94,14 @@ u32 vsSampleStartNotify(
 
   sb = vs.voices[voice] = vsAllocateBuffer();
   if (sb != VS_BUFFER_NONE) {
+#if MUSY_TARGET == MUSY_TARGET_PC || MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 4)
 #if MUSY_TARGET == MUSY_TARGET_PC
     addr = aramGetStreamBufferAddress(vs.streamBuffer[sb].hwId, 0);
 #else
     addr = aramGetStreamBufferAddress(vs.voices[voice], 0);
 #endif
     hwSetVirtualSampleLoopBuffer(voice, (void *)addr, vs.bufferLength);
+#endif
     vs.streamBuffer[sb].info.smpID = hwGetSampleID(voice);
     vs.streamBuffer[sb].info.instID = vsNewInstanceID();
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
@@ -414,12 +416,22 @@ void sndVirtualSampleARAMUpdate(SND_INSTID instID, void *base, u32 off1, u32 len
     }
 
     if (len1 != 0) {
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+      hwFlushStream(base, off1, len1, vs.streamBuffer[i].hwId, vsARAMDMACallback,
+                    (MUSY_HOST_USER)&vs.streamBuffer[i], vs.streamBuffer[i].voice);
+#else
       hwFlushStream(base, off1, len1, vs.streamBuffer[i].hwId, vsARAMDMACallback,
                     (MUSY_HOST_USER)&vs.streamBuffer[i]);
+#endif
     }
     if (len2 != 0) {
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+      hwFlushStream(base, off2, len2, vs.streamBuffer[i].hwId, vsARAMDMACallback,
+                    (MUSY_HOST_USER)&vs.streamBuffer[i], vs.streamBuffer[i].voice);
+#else
       hwFlushStream(base, off2, len2, vs.streamBuffer[i].hwId, vsARAMDMACallback,
                     (MUSY_HOST_USER)&vs.streamBuffer[i]);
+#endif
     }
 
     if (vs.streamBuffer[i].smpType == SAMPLE_TYPE_ADPCM_VIRTUAL) {

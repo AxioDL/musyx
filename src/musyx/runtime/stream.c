@@ -20,8 +20,12 @@
 
 #if MUSY_VERSION < MUSY_VERSION_CHECK(1, 5, 3)
 // 1.5 Patch 3 (note 52): hwFlushStream gained a per-transfer callback
-#define hwFlushStream(base, offset, bytes, handle, callback, user)                                \
+#define hwFlushStream(base, offset, bytes, handle, callback, user, voice)                          \
   hwFlushStream(base, offset, bytes, handle)
+#elif MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 4)
+// The Trilogy version also passes the voice
+#define hwFlushStream(base, offset, bytes, handle, callback, user, voice)                          \
+  hwFlushStream(base, offset, bytes, handle, callback, user)
 #endif
 
 static STREAM_INFO streamInfo[STREAM_MAX_SLOTS];
@@ -38,13 +42,18 @@ const STREAM_INFO* musyxDebuggerGetStreams(u32* count) {
 static u8 streamCallCnt = 0;
 static u8 streamCallDelay = 0;
 #endif
+#if !(MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4))
 static u32 nextPublicID = 0;
+#endif
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
 static u8 streamCallCnt;
 static u8 streamCallDelay;
 #endif
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
 static struct streamDefaults streamDefaults;
+#endif
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+static u32 nextPublicID = 0;
 #endif
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 4) && MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 2)
 static u8 streamCallDelay = 0;
@@ -104,7 +113,11 @@ void streamHandle() {
       newsmp.extraData = NULL;
 #endif
       newsmp.info = si->frq | 0x40000000;
+#if MUSY_TARGET == MUSY_TARGET_DOLPHIN && MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+      newsmp.addr = si->buffer;
+#else
       newsmp.addr = hwGetStreamPlayBuffer(si->hwStreamHandle);
+#endif
       newsmp.offset = 0;
       newsmp.length = si->size;
       newsmp.loop = 0;
@@ -137,14 +150,15 @@ void streamHandle() {
       }
 #if MUSY_VERSION < MUSY_VERSION_CHECK(1, 5, 2)
       // 1.5 Patch 2 (note 45): the stream voice is started with its synth voice ID
-      hwInitSamplePlayback(si->voice, -1, &newsmp, 1, -1, -1, 1, 1 HW_INIT_SAMPLE_UNUSED_ARG);
+      hwInitSamplePlayback(si->voice, -1, &newsmp, 1, -1, -1, 1, 1 HW_INIT_SAMPLE_UNUSED_ARG(1));
 #elif !defined(MUSY_BUILD_DEBUG)
       // The release library only matches with the voice cached in a local
       v = si->voice;
-      hwInitSamplePlayback(v, -1, &newsmp, 1, -1, synthVoice[v].id, 1, 1 HW_INIT_SAMPLE_UNUSED_ARG);
+      hwInitSamplePlayback(v, -1, &newsmp, 1, -1, synthVoice[v].id, 1,
+                           1 HW_INIT_SAMPLE_UNUSED_ARG(1));
 #else
       hwInitSamplePlayback(si->voice, -1, &newsmp, 1, -1, synthVoice[si->voice].id, 1,
-                           1 HW_INIT_SAMPLE_UNUSED_ARG);
+                           1 HW_INIT_SAMPLE_UNUSED_ARG(1));
 #endif
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
       if (si->lpfEnable == 0) {
@@ -165,7 +179,7 @@ void streamHandle() {
       hwStart(si->voice, si->studio);
       si->state = STREAM_STATE_PLAYING;
       if (!(si->flags & SND_STREAM_MANUALARAMUPD)) {
-        hwFlushStream(si->buffer, 0, si->bytes, si->hwStreamHandle, NULL, 0);
+        hwFlushStream(si->buffer, 0, si->bytes, si->hwStreamHandle, NULL, 0, si->voice);
       }
       break;
     case STREAM_STATE_PLAYING: {
@@ -186,10 +200,10 @@ void streamHandle() {
               if (!(si->flags & SND_STREAM_MANUALARAMUPD)) {
                 if (cpos != 0) {
                   hwFlushStream(si->buffer, si->last * 2, (cpos - si->last) * 2, si->hwStreamHandle,
-                                NULL, 0);
+                                NULL, 0, si->voice);
                 } else {
                   hwFlushStream(si->buffer, si->last * 2, (si->size - si->last) * 2,
-                                si->hwStreamHandle, NULL, 0);
+                                si->hwStreamHandle, NULL, 0, si->voice);
                 }
               }
 
@@ -208,9 +222,10 @@ void streamHandle() {
                   hwFlushStream(
                       si->buffer, off,
                       ((cpos + 13) / SND_STREAM_ADPCM_BLKSIZE) * SND_STREAM_ADPCM_BLKBYTES - off,
-                      si->hwStreamHandle, NULL, 0);
+                      si->hwStreamHandle, NULL, 0, si->voice);
                 } else {
-                  hwFlushStream(si->buffer, off, (si->bytes) - off, si->hwStreamHandle, NULL, 0);
+                  hwFlushStream(si->buffer, off, (si->bytes) - off, si->hwStreamHandle, NULL, 0,
+                                si->voice);
                 }
               }
               si->last = cpos;
@@ -230,11 +245,11 @@ void streamHandle() {
                 if (cpos == 0) {
 #endif
                   hwFlushStream(si->buffer, si->last * 2, si->bytes - (si->last * 2),
-                                si->hwStreamHandle, NULL, 0);
+                                si->hwStreamHandle, NULL, 0, si->voice);
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
                 } else {
                   hwFlushStream(si->buffer, si->last * 2, (cpos - si->last) * 2, si->hwStreamHandle,
-                                NULL, 0);
+                                NULL, 0, si->voice);
                 }
 #endif
               }
@@ -251,13 +266,14 @@ void streamHandle() {
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
                 if (cpos == 0) {
 #endif
-                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0);
+                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0,
+                                si->voice);
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
                 } else {
                   hwFlushStream(
                       si->buffer, off,
                       ((cpos + 13) / SND_STREAM_ADPCM_BLKSIZE) * SND_STREAM_ADPCM_BLKBYTES - off,
-                      si->hwStreamHandle, NULL, 0);
+                      si->hwStreamHandle, NULL, 0, si->voice);
                 }
 #endif
               }
@@ -277,21 +293,21 @@ void streamHandle() {
               if (!(si->flags & SND_STREAM_MANUALARAMUPD)) {
                 if (len > si->size - si->last) {
                   hwFlushStream(si->buffer, si->last * 2, (si->bytes - si->last * 2),
-                                si->hwStreamHandle, NULL, 0);
-                  hwFlushStream(si->buffer, 0, cpos * 2, si->hwStreamHandle, NULL, 0);
+                                si->hwStreamHandle, NULL, 0, si->voice);
+                  hwFlushStream(si->buffer, 0, cpos * 2, si->hwStreamHandle, NULL, 0, si->voice);
 
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
                 } else if (cpos == 0) {
                   hwFlushStream(si->buffer, si->last * 2, (si->bytes - si->last * 2),
-                                si->hwStreamHandle, NULL, 0);
+                                si->hwStreamHandle, NULL, 0, si->voice);
                 } else {
                   hwFlushStream(si->buffer, si->last * 2, (cpos - si->last) * 2, si->hwStreamHandle,
-                                NULL, 0);
+                                NULL, 0, si->voice);
                 }
 #else
                 } else {
                   hwFlushStream(si->buffer, si->last * 2, (si->bytes - si->last * 2),
-                                si->hwStreamHandle, NULL, 0);
+                                si->hwStreamHandle, NULL, 0, si->voice);
                 }
 #endif
               }
@@ -307,21 +323,24 @@ void streamHandle() {
 
               if (!(si->flags & SND_STREAM_MANUALARAMUPD)) {
                 if (len > si->size - si->last) {
-                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0);
+                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0,
+                                si->voice);
                   hwFlushStream(si->buffer, 0, (cpos / SND_STREAM_ADPCM_BLKSIZE) << 3,
-                                si->hwStreamHandle, NULL, 0);
+                                si->hwStreamHandle, NULL, 0, si->voice);
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
                 } else if (cpos == 0) {
-                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0);
+                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0,
+                                si->voice);
                 } else {
                   hwFlushStream(
                       si->buffer, off,
                       ((cpos + 13) / SND_STREAM_ADPCM_BLKSIZE) * SND_STREAM_ADPCM_BLKBYTES - off,
-                      si->hwStreamHandle, NULL, 0);
+                      si->hwStreamHandle, NULL, 0, si->voice);
                 }
 #else
                 } else {
-                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0);
+                  hwFlushStream(si->buffer, off, si->bytes - off, si->hwStreamHandle, NULL, 0,
+                                si->voice);
                 }
 #endif
               }
@@ -482,6 +501,9 @@ u32 sndStreamGetARAMAddress(u32 stid, u32 *aramAddr) {
 void sndStreamARAMUpdate(u32 stid, u32 off1, u32 len1, u32 off2, u32 len2) {
   u32 i; // r30
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  u32 voice;
+#endif
   u32 _len1;
   u32 _off1;
   u32 _len2;
@@ -526,19 +548,19 @@ void sndStreamARAMUpdate(u32 stid, u32 off1, u32 len1, u32 off2, u32 len2) {
 
 #if MUSY_VERSION <= MUSY_VERSION_CHECK(2, 0, 1)
     if (len1 != 0) {
-      hwFlushStream(streamInfo[i].buffer, off1, len1, streamInfo[i].hwStreamHandle, 0, 0);
+      hwFlushStream(streamInfo[i].buffer, off1, len1, streamInfo[i].hwStreamHandle, 0, 0, -1);
     }
 
     if (len2 != 0) {
-      hwFlushStream(streamInfo[i].buffer, off2, len2, streamInfo[i].hwStreamHandle, 0, 0);
+      hwFlushStream(streamInfo[i].buffer, off2, len2, streamInfo[i].hwStreamHandle, 0, 0, -1);
     }
 #else
     if (_len1 != 0) {
-      hwFlushStream(streamInfo[i].buffer, _off1, _len1, streamInfo[i].hwStreamHandle, 0, 0);
+      hwFlushStream(streamInfo[i].buffer, _off1, _len1, streamInfo[i].hwStreamHandle, 0, 0, -1);
     }
 
     if (_len2 != 0) {
-      hwFlushStream(streamInfo[i].buffer, _off2, _len2, streamInfo[i].hwStreamHandle, 0, 0);
+      hwFlushStream(streamInfo[i].buffer, _off2, _len2, streamInfo[i].hwStreamHandle, 0, 0, -1);
     }
 #endif
 
@@ -550,9 +572,15 @@ void sndStreamARAMUpdate(u32 stid, u32 off1, u32 len1, u32 off2, u32 len2) {
       streamInfo[i].lastPSFromBuffer =
           (*(u32 *)MUSY_CACHED_TO_UNCACHED_ADDR(streamInfo[i].buffer)) >> 24;
 #endif
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+      if ((voice = streamInfo[i].voice) != -1) {
+        hwSetStreamLoopPS(voice, streamInfo[i].lastPSFromBuffer);
+      }
+#else
       if (streamInfo[i].voice != -1) {
         hwSetStreamLoopPS(streamInfo[i].voice, streamInfo[i].lastPSFromBuffer);
       }
+#endif
     }
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
     if (streamInfo[i].nextStreamHandle != -1) {
