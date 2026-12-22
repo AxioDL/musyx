@@ -137,6 +137,13 @@ STEP PlaceWithDelay(void) {
   uint16_t place DSP_REG("AC1.M");
   uint16_t address DSP_REG("AC0.M");
 
+  /* BUG: this is only set when the voice plays. If it is silent for the whole frame, the last block
+   * of the voice before it is stored as its own. */
+#if MUSY_FIX_DSP_BUGS
+  address = ADDRESS_OF(before);
+  gWork.state.lastBlock = address;
+#endif
+
   DspClear(DSP_ACC1);
   place = gWork.voice.delay.left;
   DspAddConstant(DSP_ACC1, ADDRESS_OF(before));
