@@ -413,18 +413,28 @@ void ResampleLinearly(void) {
   DspClear(DSP_ACC0);
   DspLoadIncrement(DSP_AC0L, DSP_AR2);
 
-  /* Only the last two samples matter, so the first two are not stored. */
+  /* BUG: only the last two samples matter here, so the first two are not stored. But all four are
+   * kept for the next block, so after a block with less than two new samples the oldest ones are
+   * whatever is before the buffer. That is heard if the voice then changes to a filter. */
+#if MUSY_FIX_DSP_BUGS
+  LoadLastSamples();
+#else
   to = ADDRESS_OF(scratch);
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   DspLoadIncrement(DSP_AC1M, DSP_AR2);
   COPY_LAST_SAMPLE();
   DspLoad(DSP_AC1M, DSP_AR2);
   DspStoreIncrement(kSampleBuffer, DSP_AC1M);
+#endif
 
   CountSamples();
 
   mask = kPositionMask; /* not used */
+#if MUSY_FIX_DSP_BUGS
+  position = ADDRESS_OF(scratch) + 3;
+#else
   position = ADDRESS_OF(scratch) + 1;
+#endif
   port = DSP_SAMPLE_ADDRESS;
   toSteps = ADDRESS_OF(steps);
   DspBeginLoop(DSP_IX0);
