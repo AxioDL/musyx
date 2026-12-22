@@ -488,8 +488,9 @@ void ResampleLinearly(void) {
 
 #endif
 
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 5)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 5) && !MUSY_FIX_DSP_BUGS
 
+/* BUG: voices can still choose this, and then play what the last one left in the buffer. */
 void CopySamples(void) {}
 
 #else
