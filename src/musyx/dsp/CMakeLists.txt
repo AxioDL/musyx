@@ -1,6 +1,7 @@
 # Builds the DSP program of every version from the same sources with gc-audiator
 # (https://github.com/PrimeDecomp/gc-audiator). Works on its own, or with MUSYX_BUILD_DSP. The tests
-# compare the checksums of the programs with those of the originals.
+# compare the checksums of the programs with those of the originals. The programs called fixed-* are
+# without the bugs of the originals.
 cmake_minimum_required(VERSION 3.21)
 project(MusyXDsp NONE)
 
@@ -49,9 +50,10 @@ function(musyx_add_dsp_program output version)
   add_custom_target(musyx-dsp-${output} ALL DEPENDS "${program}")
 endfunction()
 
-# Adds the program of a version, and a test that it is the original one.
+# Adds the program of a version, a test that it is the original one, and the program without the bugs.
 function(musyx_add_original_dsp_program version sha1)
   musyx_add_dsp_program(${version} ${version})
+  musyx_add_dsp_program(fixed-${version} ${version} -DMUSY_FIX_DSP_BUGS=1)
   add_test(NAME musyx-dsp-${version}
       COMMAND "${CMAKE_COMMAND}" "-DFILE=${CMAKE_CURRENT_BINARY_DIR}/${version}.bin" -DSHA1=${sha1}
               -P "${CMAKE_CURRENT_SOURCE_DIR}/CheckSha1.cmake")

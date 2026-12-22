@@ -29,6 +29,12 @@
 #include <musyx/version.h>
 #include <stddef.h>
 
+/* The original programs have bugs, which are marked with BUG. With this they are fixed, and the
+ * programs are not the original ones anymore. */
+#ifndef MUSY_FIX_DSP_BUGS
+#define MUSY_FIX_DSP_BUGS 0
+#endif
+
 /* Time is in frames of 5 ms at 32 kHz, and in blocks of 1 ms. */
 enum {
   kBlockBits = 5,
