@@ -105,66 +105,61 @@ void Compress(void) {
 
   wasFound = foundLoud;
   DspTest(DSP_ACC0);
-  if (DspIsNotZero()) {
-    goto isLoud;
-  }
+  do {
+    if (DspIsZero()) {
+      stepsLeft = gWork.state.compressorStep;
+      PAUSE();
+      DspTest(DSP_ACC0);
+      if (DspIsZero()) {
+        /* Nothing to do. */
+        DspLoadIncrement(DSP_AC0L, DSP_AR0);
+        DspLoadIncrement(DSP_AC0L, DSP_AR0);
+        DspLoadIncrement(DSP_AC0L, DSP_AR0);
+        gWork.state.compressorCommand = list;
+        break;
+      }
 
-  stepsLeft = gWork.state.compressorStep;
-  PAUSE();
-  DspTest(DSP_ACC0);
-  if (DspIsNotZero()) {
-    goto wasLoud;
-  }
+      /* It was too loud before: one step less. */
+      DspKeepProducts();
+      DspDecrement(DSP_ACC0);
+      gWork.state.compressorStep = stepsLeft;
+      DspClearProduct();
+      curveSize = kCurveSize;
+      step = stepsLeft;
+      DspMultiplyRegisters(DSP_AX0L, DSP_AX1L);
+      DspLoadIncrement(DSP_AC0M, DSP_AR0);
+      DspLoadIncrement(DSP_AC0M, DSP_AR0);
+      DspLoadIncrement(DSP_AC0L, DSP_AR0);
+      gWork.state.compressorCommand = list;
 
-  /* Nothing to do. */
-  DspLoadIncrement(DSP_AC0L, DSP_AR0);
-  DspLoadIncrement(DSP_AC0L, DSP_AR0);
-  DspLoadIncrement(DSP_AC0L, DSP_AR0);
-  gWork.state.compressorCommand = list;
-  goto end;
+      offsetHigh = 0;
+      offsetLow = kCurvesDown * kCurveSize;
+      DspAddProduct(DSP_ACC0);
+      DspAddPair(DSP_ACC0, DSP_AX0);
+      LOAD_CURVE();
+    } else {
+      /* Too loud */
+      DspKeepProducts();
+      step = gWork.state.compressorStep;
+      curveSize = kCurveSize;
+      PAUSE();
+      DspMultiplyRegisters(DSP_AX0L, DSP_AX1L);
+      DspLoadIncrement(DSP_AC0M, DSP_AR0);
+      PAUSE();
+      gWork.state.compressorStep = stepsLeft;
+      DspLoadIncrement(DSP_AC0M, DSP_AR0);
+      DspLoadIncrement(DSP_AC0L, DSP_AR0);
+      gWork.state.compressorCommand = list;
+      DspAddProduct(DSP_ACC0);
+      LOAD_CURVE();
+    }
 
-wasLoud:
-  DspKeepProducts();
-  DspDecrement(DSP_ACC0);
-  gWork.state.compressorStep = stepsLeft;
-  DspClearProduct();
-  curveSize = kCurveSize;
-  step = stepsLeft;
-  DspMultiplyRegisters(DSP_AX0L, DSP_AX1L);
-  DspLoadIncrement(DSP_AC0M, DSP_AR0);
-  DspLoadIncrement(DSP_AC0M, DSP_AR0);
-  DspLoadIncrement(DSP_AC0L, DSP_AR0);
-  gWork.state.compressorCommand = list;
+    WaitForDma();
+    DspDoubleProducts(DspWithLoad(DSP_AX1L, DSP_AR0)); /* the load has no effect */
+    ApplyCurve(ADDRESS_OF(main.left));
+    ApplyCurve(ADDRESS_OF(main.right));
+  } while (false);
 
-  offsetHigh = 0;
-  offsetLow = kCurvesDown * kCurveSize;
-  DspAddProduct(DSP_ACC0);
-  DspAddPair(DSP_ACC0, DSP_AX0);
-  LOAD_CURVE();
-  goto apply;
-
-isLoud:
-  DspKeepProducts();
-  step = gWork.state.compressorStep;
-  curveSize = kCurveSize;
-  PAUSE();
-  DspMultiplyRegisters(DSP_AX0L, DSP_AX1L);
-  DspLoadIncrement(DSP_AC0M, DSP_AR0);
-  PAUSE();
-  gWork.state.compressorStep = stepsLeft;
-  DspLoadIncrement(DSP_AC0M, DSP_AR0);
-  DspLoadIncrement(DSP_AC0L, DSP_AR0);
-  gWork.state.compressorCommand = list;
-  DspAddProduct(DSP_ACC0);
-  LOAD_CURVE();
-
-apply:
-  WaitForDma();
-  DspDoubleProducts(DspWithLoad(DSP_AX1L, DSP_AR0)); /* the load has no effect */
-  ApplyCurve(ADDRESS_OF(main.left));
-  ApplyCurve(ADDRESS_OF(main.right));
-
-end:
   list = gWork.state.compressorCommand;
   GO_TO NextCommand();
 }

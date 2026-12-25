@@ -480,65 +480,63 @@ void ProcessVoices(void) {
   uint16_t nextLow DSP_REG("AC0.L");
   uint16_t saved DSP_REG("AR3");
 
-nextVoice:
-  DspUse16Bits();
-  gWork.state.command = list;
-  counts = ADDRESS_OF(voice.updates.counts);
-  changes = ADDRESS_OF(updates);
-  DspLoadShortConstant(DSP_AC0M, kBlocks);
-  gWork.state.blocksLeft = blocksLeft;
-  DspClear(DSP_ACC1);
+  for (;;) {
+    DspUse16Bits();
+    gWork.state.command = list;
+    counts = ADDRESS_OF(voice.updates.counts);
+    changes = ADDRESS_OF(updates);
+    DspLoadShortConstant(DSP_AC0M, kBlocks);
+    gWork.state.blocksLeft = blocksLeft;
+    DspClear(DSP_ACC1);
 
-  do {
-    ApplyUpdates();
-    state = gWork.voice.state;
-    DspCompareShortConstant(DSP_ACC0, kStatePlaying);
-    if (DspIsNotZero()) {
-      __asm__ volatile(""); /* keeps the jump on its own */
-      goto isSilent;
+    do {
+      ApplyUpdates();
+      state = gWork.voice.state;
+      DspCompareShortConstant(DSP_ACC0, kStatePlaying);
+      if (DspIsNotZero()) {
+        __asm__ volatile(""); /* keeps the jump on its own */
+      } else {
+        block = gWork.state.block;
+        gWork.state.lastBlock = block;
+        CALL(gWork.state.source);
+        ComputeEnvelope();
+        ApplyEnvelope();
+        ApplyLowPass();
+        Mix();
+        MoveToNextBlock();
+      }
+
+      MoveTargets();
+
+      saved = ADDRESS_OF(state.blocksLeft);
+      DspClear(DSP_ACC0);
+      DspClear(DSP_ACC1, DspWithLoad(DSP_AC0M, DSP_AR3));
+      DspLoadIncrement(DSP_AR1, DSP_AR3);
+      DspLoadIncrement(DSP_AR0, DSP_AR3);
+      DspDecrementMiddle(DSP_ACC0);
+      gWork.state.blocksLeft = blocksLeft;
+    } while (DspIsNotZero());
+
+    StoreVoice();
+
+    DspClear(DSP_ACC0);
+    nextHigh = gWork.voice.next[0];
+    nextLow = gWork.voice.next[1];
+    DspTest(DSP_ACC0);
+    if (DspIsZero()) {
+      list = gWork.state.command;
+      GO_TO NextCommand();
     }
 
-    block = gWork.state.block;
-    gWork.state.lastBlock = block;
-    CALL(gWork.state.source);
-    ComputeEnvelope();
-    ApplyEnvelope();
-    ApplyLowPass();
-    Mix();
-    MoveToNextBlock();
+    SET_MAIN_MEMORY(nextHigh, nextLow);
+    PrepareVoice();
+    if (DspIsNotZero()) {
+      PlaceWithDelay();
+      list = gWork.state.command;
+      continue;
+    }
 
-  isSilent:
-    MoveTargets();
-
-    saved = ADDRESS_OF(state.blocksLeft);
-    DspClear(DSP_ACC0);
-    DspClear(DSP_ACC1, DspWithLoad(DSP_AC0M, DSP_AR3));
-    DspLoadIncrement(DSP_AR1, DSP_AR3);
-    DspLoadIncrement(DSP_AR0, DSP_AR3);
-    DspDecrementMiddle(DSP_ACC0);
-    gWork.state.blocksLeft = blocksLeft;
-  } while (DspIsNotZero());
-
-  StoreVoice();
-
-  DspClear(DSP_ACC0);
-  nextHigh = gWork.voice.next[0];
-  nextLow = gWork.voice.next[1];
-  DspTest(DSP_ACC0);
-  if (DspIsZero()) {
+    PlaceWithoutDelay();
     list = gWork.state.command;
-    GO_TO NextCommand();
   }
-
-  SET_MAIN_MEMORY(nextHigh, nextLow);
-  PrepareVoice();
-  if (DspIsNotZero()) {
-    PlaceWithDelay();
-    list = gWork.state.command;
-    goto nextVoice;
-  }
-
-  PlaceWithoutDelay();
-  list = gWork.state.command;
-  goto nextVoice;
 }
