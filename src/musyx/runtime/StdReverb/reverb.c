@@ -25,6 +25,8 @@ static void DLcreate(_SND_REVHI_DELAYLINE *delayline, s32 length) {
 static void DLdelete(_SND_REVHI_DELAYLINE *delayline) { salFree(delayline->inputs); }
 bool ReverbHICreate(_SND_REVHI_WORK *rev, f32 coloration, f32 time, f32 mix, f32 damping,
                     f32 preDelay, f32 crosstalk) {
+  // Samples at 32 kHz, all primes so that the echoes do not coincide: 3 comb and 5 all pass
+  // filters. A comb filter has faded by 60 dB after time: 10^(-3 * length / (32000 * time))
   static int lens[] = {1789, 1999, 2333, 433, 149, 47, 73, 67};
   unsigned char i; // r31
   unsigned char k; // r29

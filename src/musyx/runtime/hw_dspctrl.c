@@ -38,7 +38,10 @@ static u32 dbgActiveVoicesMax = 0;
 #endif
 
 // 2.0 Patch 2: DSP compressor (sndCompressorEnable/sndCompressorDisable); the Wii DSP has no
-// compressor table
+// compressor table.
+// 21 curves of 160 samples (n), each a ramp in dB: (u16)(32768 * 10^(dB / 20))
+//   0 to 10, down to -4 dB, k = curve:        dB = -0.4 * k - (4 - 0.4 * k) * (n + 1) / 160
+//   11 to 20, up by 0.4 dB, k = curve - 11:   dB = -0.4 * k - 0.4 * (159 - n) / 160
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2) && MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 4)
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
 ATTRIBUTE_ALIGN_DECL(32, u16 compressorTable[3360]) = {
@@ -590,12 +593,28 @@ void salActivateStudio(u8 studio, u32 isMaster, SND_STUDIO_TYPE type) {
 
 #endif // MUSY_TARGET_DOLPHIN
 
+// DSP cycles for mixing a voice into a bus: 5 blocks of 32 samples, an instruction is one cycle.
+// The ROM does the work, the rest is what the DSP program needs to call it:
+//              plain                       with ramps
+//   left+right 1470 = 5 * (274 + 20)       2470 = 5 * (475 + 19)
+//   one side   760 = 5 * (137 + 15)        1265 = 5 * (238 + 15)
+//   surround   760                         1265
+// Up to 2.0.0 the index is 1 aux A, 2 aux B, 4 surround, 8 ramps, and left and right always mixed:
+//   (1 + aux A + aux B) * (left+right + surround)
+// 16 is Dolby Pro Logic II, with two buses at least. There aux A adds 446 = 294 + 152, or
+// 747 = 494 + 253 with ramps. BUG: that is the cost of one block, it should be 5 times as much.
 #if MUSY_VERSION < MUSY_VERSION_CHECK(1, 5, 3)
 static u16 dspMixerCycles[16] = {
     1470, 2940, 2940, 4410, 2230, 4460, 4460, 6690, 2470, 4940, 4940, 7410, 3735, 7470, 7470, 11205,
 };
 #endif
 
+// DSP cycles for the samples of a voice, by whole part of the pitch (0, 1, 2 and more) and source:
+// with filter, linear, not resampled. 5 blocks again. The program needs, with 32 * pitch samples to
+// decode for a block:
+//   filter 526 + 88 * pitch: 598 is for a pitch of 0.8, 660 for 1.5, 740 for 2.4
+//   linear 584 + 104 * pitch, but the table has the values of the filter
+//   copy   97 + 31 * 4 = 221, the table has 223
 static u16 dspSRCCycles[3][3] = {
     {2990, 2990, 1115},
     {3300, 3300, 1115},
@@ -610,6 +629,8 @@ static const u16 dspMixerCycles[32] = {
     2940, 3386, 2940, 3386, 2940, 3386, 2940, 3386, 4940, 5687, 4940, 5687, 4940, 5687, 4940, 5687,
 };
 #else
+// Main: 1 left, 2 right, 4 surround, 8 ramps for all.
+// Aux: 1 left, 2 right, 4 ramps for these, 8 surround, 16 ramps for that.
 static const u16 dspMixerCyclesMain[16] = {
     0, 760, 760, 1470, 760, 1520, 1520, 2230, 0, 1265, 1265, 2470, 1265, 2530, 2530, 3735,
 };
@@ -1889,6 +1910,8 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
             salDeactivateVoice(dsp_vptr);
           }
           DCStoreRangeNoSync(dsp_vptr->patchData, (u32)pptr - (u32)dsp_vptr->patchData);
+          // 0x4FE is a voice without its samples: about 5 * 198 for the blocks, 144 to load and
+          // store it, and 138 for the DMA transfers. 0x229 is the low-pass, about 5 * 116.
 #if MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 1)
           cyclesUsed += dspMixerCycles[pb->mixerCtrl] + 0x4FE;
 #if MUSY_VERSION < MUSY_VERSION_CHECK(1, 5, 3)
@@ -1913,8 +1936,9 @@ void salBuildCommandList(s16 *dest, u32 nsDelay) {
             break;
           }
           for (s = 0; s < 5; s++) {
-            cyclesUsed += pb->update.updNum[s] * 4;
+            cyclesUsed += pb->update.updNum[s] * 4; // instructions for each
           }
+          // The DSP has half the bus clock, and a frame is 160 samples at 32 kHz = 1 / 200 s.
           if (cyclesUsed > (__OSBusClock / 400)) {
             if ((newVoice == 0) && (VoiceDone == 0)) {
               HandleDepopVoice(stp, dsp_vptr);

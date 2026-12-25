@@ -36,6 +36,8 @@ static void DLdelete(_SND_REVSTD_DELAYLINE *dl) { salFree(dl->inputs); }
 
 bool ReverbSTDCreate(_SND_REVSTD_WORK *rv, float coloration, float time, float mix, float damping,
                      float predelay) {
+  // Samples at 32 kHz, all primes so that the echoes do not coincide: 2 comb and 2 all pass
+  // filters. A comb filter has faded by 60 dB after time: 10^(-3 * length / (32000 * time))
   static u32 lens[4] = {1789, 1999, 433, 149};
   u8 k;
   u8 i;
