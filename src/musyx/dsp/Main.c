@@ -112,28 +112,24 @@ void NextCommand(void) {
   DspClear(DSP_ACC0);
   DspClear(DSP_ACC1, DspWithLoad(DSP_AC0M, DSP_AR0));
   DspTest(DSP_ACC0);
-  if (DspIsLess()) {
-    goto unknown;
+  if (!DspIsLess()) {
+    DspLoadShortConstant(DSP_AX0H, kLastCommand);
+    DspCompareRegister(DSP_ACC0, DSP_AX0H);
+    if (!DspIsGreater()) {
+      DspLoadAddress(DSP_AC1M, kCommands);
+      DspAddOther(DSP_ACC0);
+      function = command;
+      DspLoadProgram(DSP_ACC0, DSP_AR3);
+      function = address;
+      DspJumpTo(DSP_AR3);
+
+      gMailToCpuHigh = kReturnedHigh;
+      gMailToCpuLow = kReturnedLow;
+      DspHalt();
+    }
   }
 
-  DspLoadShortConstant(DSP_AX0H, kLastCommand);
-  DspCompareRegister(DSP_ACC0, DSP_AX0H);
-  if (DspIsGreater()) {
-    goto unknown;
-  }
-
-  DspLoadAddress(DSP_AC1M, kCommands);
-  DspAddOther(DSP_ACC0);
-  function = command;
-  DspLoadProgram(DSP_ACC0, DSP_AR3);
-  function = address;
-  DspJumpTo(DSP_AR3);
-
-  gMailToCpuHigh = kReturnedHigh;
-  gMailToCpuLow = kReturnedLow;
-  DspHalt();
-
-unknown:
+  /* An unknown command */
   gMailToCpuHigh = kUnknownCommand;
   gMailToCpuLow = command;
   DspHalt();
