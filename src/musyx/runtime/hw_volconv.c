@@ -7,6 +7,9 @@
 
 #include <math.h>
 
+// Volume 0 to 127 to gain, in steps of 1 / 32767; the last entry is only there to interpolate.
+// The original formula is not known. With x = i / 127 this is within one step:
+//   dB = 40 * log10(x) + 2.245 * (x - 1) + 0.49 * (x^2 - 1), floor(32767 * 10^(dB / 20)) / 32767
 static float musyx_vol_tab[129] = {
     0.f,           3.0518499e-05f, 0.000152593f,  0.000396741f,  0.00070192601f,
     0.00112918f,   0.001648f,      0.00222785f,   0.0029297799f, 0.00372326f,
@@ -36,6 +39,8 @@ static float musyx_vol_tab[129] = {
     0.96307302f,   0.98141402f,    1.f,           1.f,
 };
 
+// Gain of a speaker by pan position: silent, 10^(-3 / 20) = -3 dB in the center, full.
+// The last entry is only there to interpolate.
 static float pan_tab[4] = {
     0.f,
     0.7079f,
@@ -43,6 +48,7 @@ static float pan_tab[4] = {
     1.0f,
 };
 
+// The same for Dolby Pro Logic II, where the far side keeps 10^(-4.8 / 20) = -4.8 dB
 static float pan_tab_dpl2[4] = {
     0.575f,
     0.7079f,

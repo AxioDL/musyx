@@ -622,6 +622,7 @@ static void DoSetPitch(SYNTH_VOICE *svoice) {
 #else
   u8 oKey; // r24
 #endif
+  // Frequency ratio of i semitones in 4.12 fixed point: (u16)(4096 * 2^(i / 12) + 0.01)
   static u16 kf[13] = {
       4096, 4339, 4597, 4871, 5160, 5467, 5792, 6137, 6502, 6888, 7298, 7732, 8192,
   };
@@ -776,6 +777,11 @@ static void mcmdSetADSR(SYNTH_VOICE *svoice, MSTEP *cstep) {
 
 #endif
 
+// MIDI controller value to milliseconds:
+//   0 to 11:    10 * i
+//   12 to 99:   1086 * 2^((i - 44) / 10), cut to two significant digits
+//   100 to 126: 50000 + 5000 * (i - 100)
+//   127:        0
 static s32 midi2TimeTab[128] = {
     0,      10,     20,     30,     40,     50,     60,     70,     80,     90,     100,    110,
     110,    120,    130,    140,    150,    160,    170,    190,    200,    220,    230,    250,

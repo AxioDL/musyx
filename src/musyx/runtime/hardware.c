@@ -40,6 +40,8 @@
 #define MUSY_FILE "HARDWARE.C"
 #endif
 
+// Delay of the left ear in samples by pan, the right one gets 32 minus this:
+//   round(16 * (1 - cos(pi * i / 127)))
 static volatile const u16 itdOffTab[128] = {
     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  1,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,
     2,  3,  3,  3,  3,  3,  4,  4,  4,  4,  5,  5,  5,  6,  6,  6,  7,  7,  7,  8,  8,  8,

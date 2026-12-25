@@ -14,6 +14,9 @@ static const float sqrtConsts[] = {
     0.5f,
     0.f,
 };
+// Abramowitz and Stegun, 4.3.97, the Taylor series adjusted for -pi / 2 to pi / 2:
+//   sin(x) = x * (1 + c0 * x^2 + c1 * x^4 + c2 * x^6 + c3 * x^8 - c7 * x^10)
+// c4 and c5 are 2 / pi and pi / 2, to find the quadrant and to go back to radians.
 static const float _sinConsts[] = {
     -0.16666667,   // -(1/6)
     0.008333332f,  // 1/120
@@ -26,6 +29,7 @@ static const float _sinConsts[] = {
 };
 #endif
 
+// First quarter of a sine, 4096 steps for the full circle: (s16)(4096 * sin(pi / 2 * i / 1024))
 static s16 sndSintab[1024] = {
     0,    6,    12,   18,   25,   31,   37,   43,   50,   56,   62,   69,   75,   81,   87,   94,
     100,  106,  113,  119,  125,  131,  138,  144,  150,  157,  163,  169,  175,  182,  188,  194,
