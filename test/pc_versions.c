@@ -273,7 +273,11 @@ static void testStreams(void) {
   memset(bytes, 0x5a, sizeof(bytes));
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 3)
   completions = 0;
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+  hwFlushStream(bytes, 7, 11, second, transferDone, (uintptr_t)&completions, 0);
+#else
   hwFlushStream(bytes, 7, 11, second, transferDone, (uintptr_t)&completions);
+#endif
   CHECK(completions == 1);
 #else
   hwFlushStream(bytes, 7, 11, second);
@@ -344,7 +348,7 @@ static void testVirtualSamples(bool pcm16) {
   sample.addr = prefix;
   sample.length = sample.loopLength = pcm16 ? 4 : 14;
   sample.compType = pcm16 ? SAMPLE_TYPE_PCM16_VIRTUAL : SAMPLE_TYPE_ADPCM_VIRTUAL;
-  hwInitSamplePlayback(0, 7, &sample, 1, 127, 0, 1, 1 HW_INIT_SAMPLE_UNUSED_ARG);
+  hwInitSamplePlayback(0, 7, &sample, 1, 127, 0, 1, 1 HW_INIT_SAMPLE_UNUSED_ARG(0));
   hwSetSRCType(0, SAL_SRC_NONE);
   hwSetVolume(0, 0, 1.f, 64 << 16, 0, 0, 0);
   hwStart(0, 0);
