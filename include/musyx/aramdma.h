@@ -46,7 +46,7 @@ u32 aramGetAvailableBytes(ARAMInfo* ai);
 void aramSetUploadCallback(ARAMUploadCallback callback, u32 chunckSize);
 #endif
 void aramSyncTransferQueue();
-#elif MUSY_TARGET == MUSY_TARGET_PC
+#else
 void aramInit(unsigned long length);
 void aramExit();
 size_t aramGetStreamBufferAddress(u8 id, size_t* len);

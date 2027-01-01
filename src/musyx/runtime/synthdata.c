@@ -45,11 +45,15 @@ bool dataInsertKeymap(u16 cid, void *keymapdata) {
         hwEnableIrq();
         return 0;
       }
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    } // the data of an object is replaced when the editor sends it again
+#else
     } else {
       dataKeymapTab[i].refCount++;
       hwEnableIrq();
       return 0;
     }
+#endif
   } else if (dataKeymapNum < 256) {
     ++dataKeymapNum;
   } else {
@@ -114,12 +118,15 @@ bool dataInsertLayer(u16 cid, void *layerdata, u16 size) {
         hwEnableIrq();
         return 0;
       }
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    } // the data of an object is replaced when the editor sends it again
+#else
     } else {
-
       dataLayerTab[i].refCount++;
       hwEnableIrq();
       return 0;
     }
+#endif
 
   } else if (dataLayerNum < 256) {
     ++dataLayerNum;
@@ -190,11 +197,15 @@ bool dataInsertCurve(u16 cid, void *curvedata
         hwEnableIrq();
         return 0;
       }
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    } // the data of an object is replaced when the editor sends it again
+#else
     } else {
       hwEnableIrq();
       dataCurveTab[i].refCount++;
       return 0;
     }
+#endif
 
   } else if (dataCurveNum < 2048) {
     ++dataCurveNum;
@@ -364,6 +375,34 @@ bool dataRemoveSDir(struct SDIR_DATA *sdir) {
   return FALSE;
 }
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+// For an editor that sends the samples of a directory one by one
+void dataSetSDirNumSmp(SDIR_DATA *sdir, u16 numSmp) {
+  s32 i;
+
+  for (i = 0; i < dataSmpSDirNum && dataSmpSDirs[i].data != sdir; ++i)
+    ;
+
+  if (i != dataSmpSDirNum) {
+    dataSmpSDirs[i].numSmp = numSmp;
+  }
+}
+
+// Adjusts the addresses of the samples behind one that was removed from the sample memory
+void dataMoveSamples(void *addr, s32 offset) {
+  u32 i;
+  SDIR_DATA *sdir;
+
+  for (i = 0; i < dataSmpSDirNum; ++i) {
+    for (sdir = dataSmpSDirs[i].data; sdir->id != 0xFFFF; ++sdir) {
+      if (sdir->ref_cnt != 0 && sdir->addr >= addr) {
+        sdir->addr = (void *)((size_t)sdir->addr + offset);
+      }
+    }
+  }
+}
+
+#endif
 bool dataAddSampleReference(u16 sid
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)
                             ,
@@ -416,6 +455,11 @@ done:
   if (MUSY_VERSION <= MUSY_VERSION_CHECK(2, 0, 1) ? (sdir->ref_cnt == 0) : TRUE) {
 #if MUSY_VERSION <= MUSY_VERSION_CHECK(2, 0, 1)
     sdir->addr = (void *)((size_t)sdir->offset + (size_t)dataSmpSDirs[i].base);
+#elif MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // The samples of the editor have an address from the start, all others an offset
+    if (sdirTab->base != NULL) {
+      sdir->addr = (void *)((size_t)sdir->offset + (size_t)sdirTab->base);
+    }
 #else
     sdir->addr = (void *)((size_t)sdir->offset + (size_t)sdirTab->base);
 #endif
@@ -562,7 +606,7 @@ bool dataRemoveFX(u16 gid) {
 }
 
 bool dataInsertMacro(u16 mid, void *macroaddr) {
-#if MUSY_TARGET == MUSY_TARGET_PC
+#if MUSY_TARGET != MUSY_TARGET_DOLPHIN
   if (mid >= 0x8000)
     return false;
 #endif
@@ -588,7 +632,11 @@ bool dataInsertMacro(u16 mid, void *macroaddr) {
     if (i < dataMacMainTab[main].num) {
       pos = base + i;
       if (mid == dataMacSubTabmem[pos].id) {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+        dataMacSubTabmem[pos].data = macroaddr;
+#else
         dataMacSubTabmem[pos].refCount++;
+#endif
         hwEnableIrq();
         return FALSE;
       }
@@ -628,7 +676,7 @@ bool dataInsertMacro(u16 mid, void *macroaddr) {
 }
 
 bool dataRemoveMacro(u16 mid) {
-#if MUSY_TARGET == MUSY_TARGET_PC
+#if MUSY_TARGET != MUSY_TARGET_DOLPHIN
   if (mid >= 0x8000)
     return false;
 #endif
@@ -669,7 +717,7 @@ bool dataRemoveMacro(u16 mid) {
 static s32 maccmp(void *p1, void *p2) { return ((MAC_SUBTAB *)p1)->id - ((MAC_SUBTAB *)p2)->id; }
 
 MSTEP *dataGetMacro(u16 mid) {
-#if MUSY_TARGET == MUSY_TARGET_PC
+#if MUSY_TARGET != MUSY_TARGET_DOLPHIN
   if (mid >= 0x8000)
     return NULL;
 #endif

@@ -213,6 +213,11 @@ static u32 do_voice_portamento(u8 key, u8 midi, u8 midiSet) {
         } else {
           synthVoice[id & 0xff].child = sv->id;
           sv->parent = id;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+          // The voice behind this one has been linked to the one before it. The library keeps the
+          // reference, so a voice without portamento is in two chains, which can become a ring.
+          sv->child = SND_ID_ERROR;
+#endif
           id = sv->id;
           vidMakeNew(&synthVoice[i], FALSE);
         }
@@ -265,6 +270,22 @@ static u32 StartKeymap(u16 keymapID, s16 prio, u8 maxVoices,
                        u8 key, u8 vol, u8 panning, u8 midi, u8 midiSet, u8 section, u16 step,
                        u16 trackid, VID_FLAG_TYPE vidFlag, u8 vGroup, u8 studio, bool itd);
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+// Layers and keymaps of an unfinished project can contain each other: the library starts them until
+// the stack is full.
+#define MAX_LAYER_DEPTH 8
+static u32 layerDepth;
+
+static bool IsInChain(u32 first, u32 second) {
+  for (; first != SND_ID_ERROR; first = synthVoice[first & 0xff].child) {
+    if ((first & 0xff) == (second & 0xff)) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+#endif
+
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 2)
 static u32 StartLayer(u16 layerID, s16 prio, u8 maxVoices,
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)
@@ -284,6 +305,12 @@ static u32 StartLayer(u16 layerID, s16 prio, u8 maxVoices,
   u8 v;       // r25
   u8 mKey;    // r24
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  if (layerDepth >= MAX_LAYER_DEPTH) {
+    return SND_ID_ERROR;
+  }
+  ++layerDepth;
+#endif
   vid = SND_ID_ERROR;
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
   id = SND_ID_ERROR;
@@ -358,6 +385,13 @@ static u32 StartLayer(u16 layerID, s16 prio, u8 maxVoices,
           vid = new_id;
         }
       } else {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+        // With portamento an entry can get a voice that this layer has already started. The library
+        // makes it follow itself, and searches for the end of the chain forever.
+        if (IsInChain(new_id, id)) {
+          continue;
+        }
+#endif
         synthVoice[id & 0xff].child = new_id;
         synthVoice[new_id & 0xff].parent = id;
       }
@@ -375,6 +409,9 @@ static u32 StartLayer(u16 layerID, s16 prio, u8 maxVoices,
   }
 
 end:
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  --layerDepth;
+#endif
   return vid;
 }
 #else
@@ -483,7 +520,12 @@ static u32 StartKeymap(u16 keymapID, s16 prio, u8 maxVoices,
     o = key & 0x7f;
     if (keymap[o].id != 0xffff && (keymap[o].id & 0xc000) != 0x4000) {
       if ((keymap[o].panning & 0x80) == 0) {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+        // The library uses "key", which contains a flag for sound effects
+        p = (keymap[o].panning - 0x40);
+#else
         p = (keymap[key].panning - 0x40);
+#endif
         p += panning;
         if (p < 0) {
           panning = 0;
@@ -695,6 +737,12 @@ static void LowPrecisionHandler(u32 i) {
     if (sv->lfo[j].period == 0) {
       continue;
     }
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // The library divides by zero for shorter periods, here and for the vibrato
+    if (sv->lfo[j].period < 256) {
+      sv->lfo[j].period = 256;
+    }
+#endif
     sv->lfo[j].time += lowDeltaTime;
     sv->lfo[j].value =
         sndSin((sv->lfo[j].time % sv->lfo[j].period * 16) / (sv->lfo[j].period / 256));
@@ -713,6 +761,11 @@ static void LowPrecisionHandler(u32 i) {
 
   if ((sv->cFlags & 0x2000) != 0) {
     sv->vibCurTime += lowDeltaTime;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    if (sv->vibPeriod < 256) {
+      sv->vibPeriod = 256;
+    }
+#endif
     sv->vibCurOffset = sndSin((sv->vibCurTime % sv->vibPeriod * 16) / (sv->vibPeriod / 256));
   }
 
@@ -1044,6 +1097,14 @@ static void ZeroOffsetHandler(u32 i) {
 
   if (volUpdate || (sv->midiDirtyFlags & 0xf01) != 0) {
     preVol = voiceVol;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // The same formulas in the order of the PC version, which rounds differently
+    postVol = (f32)inpGetVolume(sv) * voiceVol * vol * (1.f / 16383.f);
+    auxa = (f32)inpGetReverb(sv) * sv->revVolScale * postVol * (1.f / (127.f * 16383.f)) +
+           (f32)inpGetPreAuxA(sv) * preVol * (1.f / 16383.f) +
+           (f32)sv->revVolOffset * (1.f / 127.f);
+    auxb = ((f32)inpGetPostAuxB(sv) * postVol + (f32)inpGetPreAuxB(sv) * preVol) * (1.f / 16383.f);
+#else
     postVol = voiceVol * vol * (f32)inpGetVolume(sv) * (1.f / 16383.f) /* 1/16384? */;
     auxa = ((f32)sv->revVolOffset * (1.f / 127.f)) +
            ((preVol * (f32)inpGetPreAuxA(sv) * (1.f / 16383.f) /* 1/16384? */) +
@@ -1051,6 +1112,7 @@ static void ZeroOffsetHandler(u32 i) {
              (postVol * (f32)inpGetReverb(sv) * (1.f / 16383.f) /* 1/16384? */) * (1.f / 127.f)));
     auxb = (preVol * (f32)inpGetPreAuxB(sv) * (1.f / 16383.f) /* 1/16384? */) +
            (postVol * (f32)inpGetPostAuxB(sv) * (1.f / 16383.f) /* 1/16384? */);
+#endif
     sv->curOutputVolume = (u16)(postVol * 32767.f);
     hwSetVolume(i, sv->volTable, postVol, sv->lastPan, sv->lastSPan, auxa, auxb);
   }
@@ -1790,6 +1852,55 @@ static void synthHWMessageHandler(u32 mesg, u32 voiceID) {
 }
 #endif
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+// Functions of the PC version for the editor
+void synthPanic() {
+  s32 i;
+
+  hwDisableIrq();
+  synthKillAllVoices(FALSE);
+  for (i = 0; i < synthInfo.voiceNum; ++i) {
+    hwOff(i);
+  }
+  hwEnableIrq();
+}
+
+// Slave only: MIDI setup of a channel of MIDI set 0 for the editor
+void synthSetMIDIPedal(u8 midi, u8 value) { inpSetMidiCtrl(SND_MIDICTRL_PEDAL, midi, 0, value); }
+
+void synthSetMIDIReverb(u8 midi, u8 value) { inpSetMidiCtrl(SND_MIDICTRL_REVERB, midi, 0, value); }
+
+void synthSetMIDIPostAuxB(u8 midi, u8 value) { inpSetMidiCtrl(0x5D, midi, 0, value); }
+
+void synthSetMIDIPanning(u8 midi, u8 value) {
+  inpSetMidiCtrl(SND_MIDICTRL_PANNING, midi, 0, value);
+}
+
+void synthSetMIDIVolume(u8 midi, u8 value) { inpSetMidiCtrl(SND_MIDICTRL_VOLUME, midi, 0, value); }
+
+void synthSetMIDIExpression(u8 midi, u8 value) { inpSetMidiCtrl(0x0B, midi, 0, value); }
+
+void synthSetMIDIPitchBendRange(u8 midi, u8 value) { inpSetMidiCtrl(0x82, midi, 0, value); }
+
+void synthSetMIDIPitchBend(u8 midi, u16 value) {
+  inpSetMidiCtrl(SND_MIDICTRL_PITCHBEND, midi, 0, value >> 7);
+  inpSetMidiCtrl(SND_MIDICTRL_PITCHBEND + 1, midi, 0, value & 0x7F);
+}
+
+void synthSetMIDIModulation(u8 midi, u16 value) {
+  inpSetMidiCtrl(1, midi, 0, value >> 7);
+  inpSetMidiCtrl(1 + 0x20, midi, 0, value & 0x7F);
+}
+
+u8 synthGetMIDIPanning(u8 midi) { return inpGetMidiCtrl(SND_MIDICTRL_PANNING, midi, 0) >> 7; }
+
+u8 synthGetMIDIReverb(u8 midi) { return inpGetMidiCtrl(SND_MIDICTRL_REVERB, midi, 0) >> 7; }
+
+u8 synthGetMIDIPostAuxB(u8 midi) { return inpGetMidiCtrl(0x5D, midi, 0) >> 7; }
+
+u8 synthGetMIDIVolume(u8 midi) { return inpGetMidiCtrl(SND_MIDICTRL_VOLUME, midi, 0) >> 7; }
+#endif
+
 void synthInit(u32 mixFrq, u32 numVoices) {
   u32 i; // r31
 
@@ -1895,6 +2006,11 @@ void synthInit(u32 mixFrq, u32 numVoices) {
   voiceInitLastStarted();
   synthInitJobQueue();
   hwSetMesgCallback(synthHWMessageHandler);
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  for (i = 0; i < 16; ++i) {
+    inpResetChannelDefaults(i, 0);
+  }
+#endif
 }
 
 void synthExit() { salFree(synthVoice); }

@@ -133,6 +133,12 @@ static u32 mcmdWait(SYNTH_VOICE *svoice, MSTEP *cstep) {
       }
     } else {
       svoice->wait = -1;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+      // A wait that nothing can end is skipped
+      if (!(svoice->cFlags & 0x40004)) {
+        svoice->wait = 0;
+      }
+#endif
     }
 
     if (svoice->wait != 0) {
@@ -151,6 +157,7 @@ static u32 mcmdWaitMs(SYNTH_VOICE *svoice, MSTEP *cstep) {
 #if MUSY_TARGET == MUSY_TARGET_PC
   cstep->para[1] = (cstep->para[1] & ~0xff00u) | 0x100u;
 #else
+  // BUG: the PC version has the same code, so it changes the time instead of the unit there
   ((u8 *)&cstep->para[1])[2] = 1;
 #endif
   return mcmdWait(svoice, cstep);
@@ -174,13 +181,31 @@ static u32 mcmdReturn(SYNTH_VOICE *svoice) {
   return 0;
 }
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+// The editor can still be sending a macro while it is played. A step is only a valid target when all
+// steps before it have arrived: the ones that are missing are zero.
+static bool IsStepValid(MSTEP *addr, u16 step) {
+  u16 i;
+  for (i = 0; i < step; ++i, ++addr) {
+    if (addr->para[0] == 0 && addr->para[1] == 0) {
+      break;
+    }
+  }
+  return step == i;
+}
+#define AND_STEP_VALID(addr, step) &&IsStepValid(addr, step)
+#else
+#define AND_STEP_VALID(addr, step)
+#endif
+
 static void mcmdIfKey(SYNTH_VOICE *svoice, MSTEP *cstep) {
   MSTEP *addr; // r31
   if (svoice->curNote < ((u8)(cstep->para[0] >> 8))) {
     return;
   }
 
-  if ((addr = (MSTEP *)dataGetMacro((cstep->para[0] >> 0x10))) != NULL) {
+  if ((addr = (MSTEP *)dataGetMacro((cstep->para[0] >> 0x10))) !=
+      NULL AND_STEP_VALID(addr, (u16)cstep->para[1])) {
     svoice->addr = addr;
     svoice->curAddr = addr + (u16)cstep->para[1];
   }
@@ -192,7 +217,8 @@ static void mcmdIfVelocity(SYNTH_VOICE *svoice, MSTEP *cstep) {
     return;
   }
 
-  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10))) {
+  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10))
+          AND_STEP_VALID(addr, (u16)cstep->para[1])) {
     svoice->addr = addr;
     svoice->curAddr = addr + (u16)cstep->para[1];
   }
@@ -210,7 +236,8 @@ static void mcmdIfModulation(SYNTH_VOICE *svoice, MSTEP *cstep) {
     return;
   }
 
-  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10))) {
+  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10))
+          AND_STEP_VALID(addr, (u16)cstep->para[1])) {
     svoice->addr = addr;
     svoice->curAddr = addr + (u16)(cstep->para[1]);
   }
@@ -222,7 +249,8 @@ static void mcmdIfRandom(SYNTH_VOICE *svoice, MSTEP *cstep) {
     return;
   }
 
-  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10))) {
+  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10))
+          AND_STEP_VALID(addr, (u16)cstep->para[1])) {
     svoice->addr = addr;
     svoice->curAddr = addr + (u16)cstep->para[1];
   }
@@ -230,7 +258,8 @@ static void mcmdIfRandom(SYNTH_VOICE *svoice, MSTEP *cstep) {
 
 static u32 mcmdGoto(SYNTH_VOICE *svoice, MSTEP *cstep) {
   MSTEP *addr; // r31
-  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10)) != NULL) {
+  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10)) !=
+      NULL AND_STEP_VALID(addr, (u16)cstep->para[1])) {
     svoice->addr = addr;
     svoice->curAddr = addr + (u16)cstep->para[1];
     return 0;
@@ -241,7 +270,8 @@ static u32 mcmdGoto(SYNTH_VOICE *svoice, MSTEP *cstep) {
 
 static u32 mcmdGosub(SYNTH_VOICE *svoice, MSTEP *cstep) {
   MSTEP *addr; // r30
-  if ((addr = (MSTEP *)dataGetMacro((u16)(cstep->para[0] >> 0x10))) != NULL) {
+  if ((addr = (MSTEP *)dataGetMacro((u16)(cstep->para[0] >> 0x10))) !=
+      NULL AND_STEP_VALID(addr, (u16)cstep->para[1])) {
     svoice->callStackIndex = (svoice->callStackIndex + 1) & 3;
     svoice->callStack[svoice->callStackIndex].addr = svoice->addr;
     svoice->callStack[svoice->callStackIndex].curAddr = svoice->curAddr;
@@ -260,8 +290,14 @@ static u32 mcmdGosub(SYNTH_VOICE *svoice, MSTEP *cstep) {
 static void mcmdTrapEvent(SYNTH_VOICE *svoice, MSTEP *cstep) {
   MSTEP *addr; // r29
   u8 t;        // r30
-  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10)) != NULL) {
+  if ((addr = (MSTEP *)dataGetMacro(cstep->para[0] >> 0x10)) !=
+      NULL AND_STEP_VALID(addr, (u16)cstep->para[1])) {
     t = (u8)(cstep->para[0] >> 8);
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    if (t >= 3) {
+      return;
+    }
+#endif
     svoice->trapEventAddr[t] = addr;
     svoice->trapEventCurAddr[t] = addr + (u16)cstep->para[1];
     svoice->trapEventAny = 1;
@@ -273,6 +309,11 @@ static void mcmdTrapEvent(SYNTH_VOICE *svoice, MSTEP *cstep) {
 
 static void mcmdUntrapEvent(SYNTH_VOICE *svoice, MSTEP *cstep) {
   u8 i; // r31
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  if ((u8)(cstep->para[0] >> 8) >= 3) {
+    return;
+  }
+#endif
   svoice->trapEventAddr[(u8)(cstep->para[0] >> 8)] = 0;
 
   for (i = 0; i < 3; ++i) {
@@ -311,7 +352,11 @@ skip:
   } else if (((u8)(cstep->para[0] >> 0x18) & 1) && (svoice->cFlags & 0x20) == 0 &&
              !hwIsActive(svoice->id & 0xFF)) {
     svoice->loop = 0;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  } else if (IsStepValid(svoice->addr, (u16)cstep->para[1])) {
+#else
   } else {
+#endif
     svoice->curAddr = svoice->addr + ((u16)cstep->para[1]);
   }
 }
@@ -417,6 +462,12 @@ static void mcmdSetPriority(SYNTH_VOICE *svoice, MSTEP *cstep) {
 }
 
 static void mcmdSendFlag(MSTEP *cstep) {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  // The library writes behind the variables for other numbers
+  if ((u8)(cstep->para[0] >> 8) >= 16) {
+    return;
+  }
+#endif
   synthGlobalVariable[(u8)(cstep->para[0] >> 8)] = (u8)(cstep->para[0] >> 16);
 }
 
@@ -595,6 +646,11 @@ static void mcmdSetupLFO(SYNTH_VOICE *svoice, MSTEP *cstep) {
   u8 n;      // r31
 
   n = (u8)(cstep->para[0] >> 8);
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  if (n >= 2) {
+    return;
+  }
+#endif
   time = (u16)(cstep->para[0] >> 0x10);
   sndConvertMs(&time);
   if (svoice->lfo[n].period != 0) {
@@ -648,8 +704,14 @@ static void DoSetPitch(SYNTH_VOICE *svoice) {
 
     f /= (1 << no);
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // The library reads in front of the table for exact octaves
+    for (i = 11; i > 0; i--) {
+      if (f >= kf[i]) {
+#else
     for (i = 11; i >= 0; i--) {
       if (f > kf[i]) {
+#endif
         break;
       }
     }
@@ -668,8 +730,14 @@ static void DoSetPitch(SYNTH_VOICE *svoice) {
 
     f /= (1 << no);
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // The library reads in front of the table for exact octaves
+    for (i = 11; i > 0; i--) {
+      if (f >= kf[i]) {
+#else
     for (i = 11; i >= 0; i--) {
       if (f > kf[i]) {
+#endif
         break;
       }
     }
@@ -723,6 +791,44 @@ static void mcmdSetADSR(SYNTH_VOICE *svoice, MSTEP *cstep) {
   }
   hwSetADSR(svoice->id & 0xff, &adsr, dls);
   svoice->cFlags |= 0x100;
+}
+#elif MUSY_TARGET == MUSY_TARGET_PC_DSP
+// The tables are in the byte order of the PC
+static void mcmdSetADSR(SYNTH_VOICE *svoice, MSTEP *cstep) {
+  ADSR_INFO adsr;
+  ADSR_INFO *adsr_ptr;
+  s32 ascale;
+  s32 dscale;
+  f32 sScale;
+  u16 sLevel;
+
+  if ((adsr_ptr = (ADSR_INFO *)dataGetCurve(cstep->para[0] >> 8)) != NULL) {
+    if (!(u8)(cstep->para[0] >> 24)) {
+      adsr.data.linear.atime = adsr_ptr->data.linear.atime;
+      adsr.data.linear.dtime = adsr_ptr->data.linear.dtime;
+      adsr.data.linear.slevel = adsr_ptr->data.linear.slevel;
+      adsr.data.linear.rtime = adsr_ptr->data.linear.rtime;
+      hwSetADSR(svoice->id & 0xFF, &adsr, FALSE);
+    } else {
+      // The volume table ends at 4096, other values can only come from a table of another type
+      sLevel = adsr_ptr->data.dls.slevel;
+      sScale = dspDLSVolTab[MIN(sLevel, 4096) >> 5];
+      adsr.data.dls.atime = adsr_ptr->data.dls.atime;
+      adsr.data.dls.dtime = adsr_ptr->data.dls.dtime;
+      adsr.data.dls.slevel = 4096.f * sScale;
+      adsr.data.dls.rtime = adsr_ptr->data.dls.rtime;
+      ascale = adsr_ptr->data.dls.ascale;
+      dscale = adsr_ptr->data.dls.dscale;
+      if (ascale != 0x80000000) {
+        adsr.data.dls.atime += (s32)((FLT_EPSILON * svoice->orgVolume) * ascale);
+      }
+      if (dscale != 0x80000000) {
+        adsr.data.dls.dtime += (s32)((0.0078125f * svoice->orgNote) * dscale);
+      }
+      hwSetADSR(svoice->id & 0xFF, &adsr, TRUE);
+    }
+    svoice->cFlags |= 0x100;
+  }
 }
 #else
 static void mcmdSetADSR(SYNTH_VOICE *svoice, MSTEP *cstep) {
@@ -853,6 +959,13 @@ static void mcmdSetPitchADSR(SYNTH_VOICE *svoice, MSTEP *cstep) {
   adsr.data.dls.rtime = salPCReadLE16(data + 10);
   ascale = (s32)salPCReadLE32(data + 12);
   dscale = (s32)salPCReadLE32(data + 16);
+#elif MUSY_TARGET == MUSY_TARGET_PC_DSP
+  adsr.data.dls.atime = adsr_ptr->data.dls.atime;
+  adsr.data.dls.dtime = adsr_ptr->data.dls.dtime;
+  adsr.data.dls.slevel = adsr_ptr->data.dls.slevel;
+  adsr.data.dls.rtime = adsr_ptr->data.dls.rtime;
+  ascale = adsr_ptr->data.dls.ascale;
+  dscale = adsr_ptr->data.dls.dscale;
 #else
   adsr.data.dls.atime =
       (((u8 *)&adsr_ptr->data.dls.atime)[0] << 0) | (((u8 *)&adsr_ptr->data.dls.atime)[1] << 8) |
@@ -888,8 +1001,17 @@ static void mcmdSetPitchADSR(SYNTH_VOICE *svoice, MSTEP *cstep) {
   }
   svoice->pitchADSR.data.dls.sLevel = 193 - dspScale2IndexTab[sl];
   svoice->pitchADSR.data.dls.rTime = adsr.data.dls.rtime;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  // The library ignores the result and goes on with an envelope that has already ended
+  if (adsrSetup(&svoice->pitchADSR)) {
+    svoice->cFlags &= ~0x20000000000;
+  } else {
+    svoice->cFlags |= 0x20000000000;
+  }
+#else
   adsrSetup(&svoice->pitchADSR);
   svoice->cFlags |= 0x20000000000;
+#endif
 }
 
 static u32 mcmdPitchSweep(SYNTH_VOICE *svoice, MSTEP *cstep, int num) {
@@ -1207,6 +1329,11 @@ static void mcmdAuxAFXSelect(SYNTH_VOICE *svoice, MSTEP *cstep) {
   static u64 mask[4] = {0x100000000, 0x200000000, 0x400000000, 0x800000000}; // size: 0x20
   static u32 dirty[4] = {0x80000001, 0x80000002, 0x80000004, 0x80000008};    // size: 0x10
   i = (u8)(cstep->para[1] >> 0x18);
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  if (i >= 4) {
+    return;
+  }
+#endif
   SelectSource(svoice, &inpAuxA[svoice->studio][i], cstep, mask[i], dirty[i]);
 }
 
@@ -1215,6 +1342,11 @@ static void mcmdAuxBFXSelect(SYNTH_VOICE *svoice, MSTEP *cstep) {
   static u64 mask[4] = {0x1000000000, 0x2000000000, 0x4000000000, 0x8000000000}; // size: 0x20
   static u32 dirty[4] = {0x80000010, 0x80000020, 0x80000040, 0x80000080};        // size: 0x10
   i = (u8)(cstep->para[1] >> 0x18);
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  if (i >= 4) {
+    return;
+  }
+#endif
   SelectSource(svoice, &inpAuxB[svoice->studio][i], cstep, mask[i], dirty[i]);
 }
 
@@ -1369,7 +1501,7 @@ static void mcmdIfVarCompare(SYNTH_VOICE *svoice, MSTEP *cstep, u8 cmp) {
   if ((u8)(cstep->para[1] >> 8) != 0) {
     result = !result;
   }
-  if ((u8)result != 0) {
+  if ((u8)result != 0 AND_STEP_VALID(svoice->addr, (u16)(cstep->para[1] >> 0x10))) {
     svoice->curAddr = svoice->addr + (u16)(cstep->para[1] >> 0x10);
   }
 }
@@ -1822,13 +1954,27 @@ static void macHandleActive(SYNTH_VOICE *svoice) {
       mcmdIfVarCompare(svoice, &cstep, 1);
       break;
     }
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // A macro ends when it starts another one that takes over its voice. The library goes on with
+    // the voice number -1.
+    if (svoice->id == SND_ID_ERROR && !ex) {
+      break;
+    }
+#endif
   } while (!ex);
 }
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+// Macros that can be handled in one tick: a limit for the ones that start each other forever
+#define MAX_HANDLED_VOICES 1024
+#endif
 void macHandle(u32 deltaTime) {
   SYNTH_VOICE *sv;     // r31
   SYNTH_VOICE *nextSv; // r30
   u64 w;               // r28
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  u32 numHandled = 0;
+#endif
 
   for (sv = macTimeQueueRoot; sv != NULL && sv->wait <= macRealTime;) {
     nextSv = sv->nextTimeQueueMacro;
@@ -1840,7 +1986,21 @@ void macHandle(u32 deltaTime) {
 
   for (sv = macActiveMacroRoot; sv != NULL;
        sv = ((MUSY_VERSION <= MUSY_VERSION_CHECK(2, 0, 1)) ? sv->nextMacActive : nextSv)) {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // A voice that is started again comes to the front of the list, so two macros could go on here
+    // forever. They continue in the next tick instead.
+    if (++numHandled > MAX_HANDLED_VOICES) {
+      break;
+    }
+#endif
     nextSv = sv->nextMacActive;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // The macro before this one can have stopped it, for example through a key group. The library
+    // still executes the freed voice.
+    if (sv->id == SND_ID_ERROR) {
+      continue;
+    }
+#endif
     if (HasHWEventTrap(sv) != 0) {
       CheckHWEventTrap(sv);
     }
@@ -2000,6 +2160,12 @@ u32 macStart(u16 macid, u8 priority, u8 maxVoices,
   u16 seqPrio;         // r24
 
   if ((addr = dataGetMacro(macid))) {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+    // Like the target of a jump
+    if (!IsStepValid(addr, step)) {
+      return SND_ID_ERROR;
+    }
+#endif
     if (!(key & 0x80) && (seqPrio = seqGetMIDIPriority(midiSet, midi)) != 0xFFFF) {
       priority = seqPrio;
     }

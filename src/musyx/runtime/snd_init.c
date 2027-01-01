@@ -161,6 +161,9 @@ s32 sndInit(u8 voices, u8 music, u8 sfx, u32 flags, u32 aramSize) {
 #if MUSY_TARGET == MUSY_TARGET_PC
   frq = 32000;
 #define FRQ frq
+#elif MUSY_TARGET == MUSY_TARGET_PC_DSP
+  frq = 48000; // of the output, the DSP always mixes at 32 kHz
+#define FRQ 32000
 #else
   frq = 32000;
 #define FRQ 32000

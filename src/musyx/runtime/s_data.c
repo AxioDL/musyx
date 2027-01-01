@@ -925,6 +925,9 @@ u32 seqPlaySong(u16 sgid, u16 sid, void* arrfile, SND_PLAYPARA* para, u8 irq_cal
 
 // The 2.0.2+ GC release library inlines seqPlaySong into sndSeqPlayEx; the debug and Wii libraries call it
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2) && !defined(MUSY_BUILD_DEBUG) && MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 4)
+#if MUSY_TARGET != MUSY_TARGET_DOLPHIN
+static // C99 needs another definition wherever the compiler doesn't inline it
+#endif
 inline u32 _seqPlaySong(u16 sgid, u16 sid, void* arrfile, SND_PLAYPARA* para, u8 irq_call,
                         u8 studio) {
   int i;

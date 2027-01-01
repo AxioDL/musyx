@@ -316,6 +316,10 @@ typedef struct DSPstudioinfo {
   void* auxBUser;               // offset 0xB8, size 0x4
 } DSPstudioinfo;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern DSPstudioinfo dspStudio[8];
 extern DSPvoice* dspVoice;
 extern bool dspCompressorOn;
@@ -323,4 +327,8 @@ extern bool dspHRTFOn;
 
 extern u16* dspCmdList;
 extern u16 dspCmdFirstSize;
+
+#ifdef __cplusplus
+}
+#endif
 #endif
