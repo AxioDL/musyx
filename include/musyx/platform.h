@@ -3,6 +3,8 @@
 
 #define MUSY_TARGET_PC 0
 #define MUSY_TARGET_DOLPHIN 1
+// PC as well, but the mixing is done by the DSP program: see musyx/pc_dsp.h
+#define MUSY_TARGET_PC_DSP 2
 
 #ifndef MUSY_TARGET
 #define MUSY_TARGET MUSY_TARGET_DOLPHIN
@@ -27,7 +29,7 @@
 #endif
 #endif
 
-#if MUSY_TARGET == MUSY_TARGET_PC
+#if MUSY_TARGET != MUSY_TARGET_DOLPHIN
 #ifndef MUSY_CACHED_TO_UNCACHED_ADDR
 #define MUSY_CACHED_TO_UNCACHED_ADDR(addr) addr
 #endif

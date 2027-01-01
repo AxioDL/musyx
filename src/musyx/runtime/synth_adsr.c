@@ -4,14 +4,24 @@
 
 #include <float.h>
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+#include <math.h>
+#else
 extern float powf(float, float);
+#endif
 
 static u32 adsrGetIndex(ADSR_VARS *adsr) {
   s32 i = 193 - ((adsr->currentIndex + 0x8000) >> 16);
   return i < 0 ? 0 : i;
 }
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+u32 adsrConvertTimeCents(s32 tc) {
+  return (float)(pow(2.0, (float)((double)1.2715658e-08f * tc)) * 1000.);
+}
+#else
 u32 adsrConvertTimeCents(s32 tc) { return 1000.f * powf(2.f, 1.2715658e-08f * tc); }
+#endif
 
 static u32 salChangeADSRState(ADSR_VARS *adsr) {
   u32 VoiceDone; // r30

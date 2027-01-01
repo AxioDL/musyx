@@ -24,7 +24,7 @@ extern void OSReport(const char* msg, ...);
 #ifndef MUSY_REPORT
 #define MUSY_REPORT OSReport
 #endif
-#elif MUSY_TARGET == MUSY_TARGET_PC
+#else
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>

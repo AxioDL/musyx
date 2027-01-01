@@ -568,7 +568,11 @@ void sndSetAuxProcessingCallbacks(u8 studio,
   if (auxA != NULL) {
 
     if ((synthAuxAMIDI[studio] = midiA) != 0xFF) {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+      synthAuxAMIDISet[studio] = 0; // the editor plays all songs in the first MIDI set
+#else
       synthAuxAMIDISet[studio] = seqGetPrivateId(seqIDA);
+#endif
       synthAuxACallback[studio] = auxA;
       synthAuxAUser[studio] = userA;
     }
@@ -580,7 +584,11 @@ void sndSetAuxProcessingCallbacks(u8 studio,
   if (auxB != NULL) {
 
     if ((synthAuxBMIDI[studio] = midiB) != 0xFF) {
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+      synthAuxBMIDISet[studio] = 0; // the editor plays all songs in the first MIDI set
+#else
       synthAuxBMIDISet[studio] = seqGetPrivateId(seqIDB);
+#endif
       synthAuxBCallback[studio] = auxB;
       synthAuxBUser[studio] = userB;
     }
@@ -817,5 +825,16 @@ u8 sndDbgGetActiveVoices() {
   n = voiceFxRunning + voiceMusicRunning;
   hwEnableIrq();
   return n;
+}
+#endif
+
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+u8 sndGetActiveVoices() {
+  u8 num;
+
+  hwDisableIrq();
+  num = voiceFxRunning + voiceMusicRunning;
+  hwEnableIrq();
+  return num;
 }
 #endif

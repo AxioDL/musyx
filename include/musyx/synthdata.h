@@ -258,6 +258,11 @@ u32 dataGetCurveSize(u16 cid);
 #endif
 bool dataRemoveCurve(u16 sid);
 s32 dataGetSample(u16 sid, SAMPLE_INFO* newsmp);
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+// For an editor: see synthdata.c
+void dataSetSDirNumSmp(SDIR_DATA* sdir, u16 numSmp);
+void dataMoveSamples(void* addr, s32 offset);
+#endif
 void* dataGetCurve(u16 cid);
 bool dataAddSampleReference(u16 sid
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)

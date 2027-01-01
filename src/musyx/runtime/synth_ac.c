@@ -58,6 +58,14 @@ u32 sndGetPitch(u8 key, u32 sInfo) {
   }
 
   okey = sInfo >> 24;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  // The tables have 128 entries, the library reads behind them
+  if (key > okey + 127) {
+    key = okey + 127;
+  } else if (okey > key + 127) {
+    okey = key + 127;
+  }
+#endif
 
   if (key != okey) {
     frq = (float)(sInfo & 0xFFFFFF) *

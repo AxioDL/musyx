@@ -103,7 +103,7 @@ typedef struct CTRL_DEST {
   u8 numSource;
 } CTRL_DEST;
 
-#if MUSY_TARGET != MUSY_TARGET_PC
+#if MUSY_TARGET == MUSY_TARGET_DOLPHIN
 #pragma pack(push, 4)
 #endif
 typedef struct SYNTH_VOICE {
@@ -259,7 +259,7 @@ typedef struct synthITDInfo {
   u8 music; // offset 0x0, size 0x1
   u8 sfx;   // offset 0x1, size 0x1
 } synthITDInfo;
-#if MUSY_TARGET != MUSY_TARGET_PC
+#if MUSY_TARGET == MUSY_TARGET_DOLPHIN
 #pragma pack(pop)
 #endif
 
@@ -303,6 +303,22 @@ void synthStartSynthJobHandling(SYNTH_VOICE* svoice);
 void synthForceLowPrecisionUpdate(SYNTH_VOICE* svoice);
 void synthKeyStateUpdate(SYNTH_VOICE* svoice);
 void synthHandle(u32 deltaTime);
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+void synthPanic();
+void synthSetMIDIPedal(u8 midi, u8 value);
+void synthSetMIDIReverb(u8 midi, u8 value);
+void synthSetMIDIPostAuxB(u8 midi, u8 value);
+void synthSetMIDIPanning(u8 midi, u8 value);
+void synthSetMIDIVolume(u8 midi, u8 value);
+void synthSetMIDIExpression(u8 midi, u8 value);
+void synthSetMIDIPitchBendRange(u8 midi, u8 value);
+void synthSetMIDIPitchBend(u8 midi, u16 value);
+void synthSetMIDIModulation(u8 midi, u16 value);
+u8 synthGetMIDIPanning(u8 midi);
+u8 synthGetMIDIReverb(u8 midi);
+u8 synthGetMIDIPostAuxB(u8 midi);
+u8 synthGetMIDIVolume(u8 midi);
+#endif
 bool synthFXSetCtrl(SND_VOICEID vid, u8 ctrl, u8 value);
 bool synthFXSetCtrl14(SND_VOICEID vid, u8 ctrl, u16 value);
 bool synthSendKeyOff(SND_VOICEID vid);

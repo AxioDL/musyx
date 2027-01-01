@@ -265,7 +265,7 @@ float sndSqrt(register float x) { return sqrt(x); }
 // TODO: GCC Compatible asm
 float sndCos(register float x) { return cos(x); }
 #endif // __MWERKS__
-#elif MUSY_TARGET == MUSY_TARGET_PC
+#else
 float sndSqrt(float x) { return sqrt(x); }
 
 float sndCos(float x) { return cos(x); }

@@ -43,7 +43,7 @@ typedef struct ARAMInfo {
 } ARAMInfo;
 
 typedef void* (*ARAMUploadCallback)(u32, u32);
-#if MUSY_TARGET == MUSY_TARGET_PC
+#if MUSY_TARGET != MUSY_TARGET_DOLPHIN
 typedef uintptr_t MUSY_HOST_USER;
 #else
 #define MUSY_HOST_USER u32

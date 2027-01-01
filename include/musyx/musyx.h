@@ -19,7 +19,7 @@ typedef unsigned short u16;
 typedef signed long s32;
 typedef unsigned long u32;
 typedef unsigned long long u64;
-#elif MUSY_TARGET == MUSY_TARGET_PC
+#else
 #include <stdint.h>
 typedef int8_t s8;
 typedef int16_t s16;

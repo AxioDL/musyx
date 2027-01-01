@@ -1,5 +1,8 @@
 #include "musyx/platform.h"
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+#include "hw_pcdsp_internal.h"
+#endif
 #if MUSY_TARGET == MUSY_TARGET_DOLPHIN
 #include "dolphin/os/OSCache.h"
 #endif
@@ -11,6 +14,7 @@
 #include "musyx/musyx.h"
 #include "musyx/synth_dbtab.h"
 #include "musyx/vsamples.h"
+#include "musyx/dspaddr.h"
 #if MUSY_TARGET == MUSY_TARGET_PC
 #include "hw_pc_decode.h"
 #include <string.h>
@@ -76,6 +80,36 @@ SND_HOOKS_EX salHooks;
 static u8 salTimeOffset;
 void hwSetTimeOffset(u8 offset);
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+static u8 salSubFrame;
+// Called once a millisecond of the output. The PC version does one step of the synthesizer each
+// time and executes the command list after the fifth one. It has no sequencer: the editor plays its
+// songs with the tick handler.
+static void snd_handle_irq() {
+  u8 i;
+  u8 v;
+  if (sndActive == 0) {
+    return;
+  }
+
+  streamCorrectLoops();
+  hwSetTimeOffset(salSubFrame);
+  salPCDspTick();
+  synthHandle(256);
+  if (++salSubFrame == 5) {
+    salCtrlDsp((s16 *)salAiGetDest());
+    salHandleAuxProcessing();
+    salFrame ^= 1;
+    salAuxFrame = (salAuxFrame + 1) % 3;
+    salSubFrame = 0;
+    for (v = 0; v < salNumVoices; ++v) {
+      for (i = 0; i < 5; ++i) {
+        dspVoice[v].changed[i] = 0;
+      }
+    }
+  }
+}
+#else
 static void snd_handle_irq() {
   u8 r; // r31
   u8 i; // r30
@@ -153,6 +187,8 @@ static void snd_handle_irq() {
   }
 #endif
 }
+
+#endif
 
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 1)
 s32 hwInit(u32 *frq, u16 numVoices, u16 numStudios, u32 flags) {
@@ -394,6 +430,11 @@ void hwSetPitch(u32 v, u16 speed) {
 void hwSetSRCType(u32 v, u8 salSRCType) {
   static u16 dspSRCType[3] = {SAL_SRC_POLYPHASE, SAL_SRC_LINEAR, SAL_SRC_NONE};
   struct DSPvoice *dsp_vptr = &dspVoice[v];
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  if (salSRCType >= 3) {
+    return;
+  }
+#endif
   dsp_vptr->srcTypeSelect = dspSRCType[salSRCType];
   dsp_vptr->changed[0] |= 0x100;
 }
@@ -401,7 +442,7 @@ void hwSetSRCType(u32 v, u8 salSRCType) {
 void hwSetPolyPhaseFilter(u32 v, u8 salCoefSel) {
   static u16 dspCoefSel[3] = {0, 1, 2};
   DSPvoice *dsp_vptr = &dspVoice[v];
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP || MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
   dsp_vptr->srcCoefSelect = dspCoefSel[1];
 #else
   dsp_vptr->srcCoefSelect = dspCoefSel[salCoefSel];
@@ -421,6 +462,8 @@ void hwLowPassFrqToCoef(u32 frq, u16 *_a0, u16 *_b1) {
 
 #if MUSY_TARGET == MUSY_TARGET_PC
   c = 2.0f - sndCos(((float)(2 * M_PI) * frq) / synthInfo.mixFrq);
+#elif MUSY_TARGET == MUSY_TARGET_PC_DSP
+  c = 2.0f - sndCos(frq * (float)(2 * M_PI / 32000.0));
 #else
   c = 2.0f - sndCos(((float)(2 * M_PI) * frq) / 32000.0f);
 #endif
@@ -480,6 +523,12 @@ void hwSetVolume(u32 v, u8 table, float vol, u32 pan, u32 span, float auxa, floa
   u16 ir;                            // r29
   u16 is;                            // r28
   DSPvoice *dsp_vptr = &dspVoice[v]; // r31
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  // An LFO can make the volume negative, the library then reads in front of the volume table
+  vol = vol < 0.f ? 0.f : vol;
+  auxa = auxa < 0.f ? 0.f : auxa;
+  auxb = auxb < 0.f ? 0.f : auxb;
+#endif
   if (vol >= 1.f) {
     vol = 1.f;
   }
@@ -585,12 +634,15 @@ u32 hwGetPos(u32 v) {
     return 0;
   }
 
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  pos = 0;
+#endif
   switch (dspVoice[v].smp_info.compType) {
   case SAMPLE_TYPE_ADPCM:
   case SAMPLE_TYPE_ADPCM_PLUS:
   case SAMPLE_TYPE_ADPCM_STREAM:
   case SAMPLE_TYPE_ADPCM_VIRTUAL:
-    pos = ((dspVoice[v].currentAddr - (u32)dspVoice[v].smp_info.addr * 2) / 16) *
+    pos = ((dspVoice[v].currentAddr - DSP_SAMPLE_ADDR(dspVoice[v].smp_info.addr) * 2) / 16) *
           SND_STREAM_ADPCM_BLKSIZE;
     off = dspVoice[v].currentAddr & 0xf;
     if (off >= 2) {
@@ -598,13 +650,13 @@ u32 hwGetPos(u32 v) {
     }
     break;
   case SAMPLE_TYPE_PCM8:
-    pos = dspVoice[v].currentAddr - (u32)dspVoice[v].smp_info.addr;
+    pos = dspVoice[v].currentAddr - DSP_SAMPLE_ADDR(dspVoice[v].smp_info.addr);
     break;
   case SAMPLE_TYPE_PCM16:
-#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2)
+#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 2) && MUSY_TARGET != MUSY_TARGET_PC_DSP
   case SAMPLE_TYPE_PCM16_VIRTUAL:
 #endif
-    pos = dspVoice[v].currentAddr - ((u32)dspVoice[v].smp_info.addr / 2);
+    pos = dspVoice[v].currentAddr - (DSP_SAMPLE_ADDR(dspVoice[v].smp_info.addr) / 2);
     break;
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 4)
   default:
@@ -633,7 +685,7 @@ void hwFlushStream(void *base, u32 offset, u32 bytes, u8 hwStreamHandle) {
 #if MUSY_TARGET == MUSY_TARGET_PC || MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 4)
   aram = aramGetStreamBufferAddress(hwStreamHandle, &len);
 #endif
-#if MUSY_TARGET == MUSY_TARGET_PC
+#if MUSY_TARGET != MUSY_TARGET_DOLPHIN
   if (!aram || offset > len || bytes > len - offset || (!base && bytes))
     return;
 #if MUSY_VERSION >= MUSY_VERSION_CHECK(1, 5, 3)
@@ -743,6 +795,10 @@ void hwSaveSample(void *header, void *data
                                       aramInfo
 #endif
   );
+#elif MUSY_TARGET == MUSY_TARGET_PC_DSP
+  // All samples are PCM16 in the byte order of the PC, whatever their type says
+  u32 len = (*(SAMPLE_HEADER **)header)->length & 0xFFFFFF;
+  *(void **)data = aramStoreData(*(void **)data, len * 2, aramInfo);
 #else
   const SAMPLE_HEADER *info = *(const SAMPLE_HEADER **)header;
   u8 type = info->length >> 24;
@@ -788,7 +844,11 @@ void hwRemoveSample(void *header, void *data
 #if MUSY_TARGET == MUSY_TARGET_PC || MUSY_VERSION < MUSY_VERSION_CHECK(2, 0, 4)
   u32 len = (((u32 *)header))[1] & 0xFFFFFF;
   u8 type = (((u32 *)header))[1] >> 0x18;
+#if MUSY_TARGET == MUSY_TARGET_PC_DSP
+  len *= 2;
+#else
   len = convert_length(len, type);
+#endif
 #if MUSY_VERSION <= MUSY_VERSION_CHECK(2, 0, 0)
   aramRemoveData(data, len);
 #else
