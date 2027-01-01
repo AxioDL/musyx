@@ -37,7 +37,7 @@ void vsInit() {
   vs.callback = NULL;
 }
 
-u16 vsNewInstanceID() {
+static u16 vsNewInstanceID() {
   u8 i;       // r31
   u16 instID; // r29
   do {
@@ -376,7 +376,7 @@ void sndVirtualSampleSetCallback(u32 (*callback)(u8 reason, const SND_VIRTUALSAM
   vs.callback = callback;
 }
 
-void vsARAMDMACallback(size_t user) {
+static void vsARAMDMACallback(size_t user) {
   if (vs.callback == NULL) {
     return;
   }

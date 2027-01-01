@@ -1213,13 +1213,13 @@ static RUN_LIST runList[RUN_LIST_SIZE];             // size: 0x300
 static u8 runListNum;                   // size: 0x1
 #endif
 
-void ClearStartList() {
+static void ClearStartList() {
   startGroupNum = 0;
   startListNumnum = 0;
   runListNum = 0;
 }
 
-void AddRunningEmitter(SND_EMITTER *em, f32 vol) {
+static void AddRunningEmitter(SND_EMITTER *em, f32 vol) {
   long i;        // r30
   RUN_LIST *rl;  // r29
   RUN_LIST *lrl; // r28
